@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Game Settings Specification
+
+## Purpose
+
+Defines the default game settings, which options the host can change, and how players receive those settings.
+
+## Requirements
 
 ### Requirement: Game settings type definition
 

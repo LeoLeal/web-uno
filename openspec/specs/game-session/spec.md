@@ -8,9 +8,7 @@ Manages game session resilience including player disconnection detection, pause/
 
 ### Requirement: Player Disconnection Detection
 
-The system SHALL detect player disconnections during gameplay by comparing active Yjs awareness states against the `lockedPlayers` list. Detection SHALL be performed by the host only. Non-host peers SHALL NOT execute disconnect detection logic or write pause status to the shared document.
-
-When a potential disconnect is detected, the host SHALL wait a grace period of 5 seconds before confirming the disconnect and triggering a pause. If the missing player's awareness state reappears within the grace period, the disconnect SHALL be dismissed without pausing.
+During gameplay, the host SHALL compare active Yjs awareness states with `lockedPlayers` to detect disconnections. The host SHALL wait 5 seconds before confirming a disconnect and pausing the game. If the player reappears within that period, the host SHALL dismiss the disconnect without pausing. Non-host peers SHALL NOT perform this check or write pause status to the shared document.
 
 #### Scenario: Single player disconnects
 

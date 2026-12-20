@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Info Tooltip Specification
+
+## Purpose
+
+Defines how players access contextual help by hovering over, focusing, or tapping an info icon.
+
+## Requirements
 
 ### Requirement: Info tooltip displays icon
 The InfoTooltip component SHALL render an info icon that triggers the tooltip display.

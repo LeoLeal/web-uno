@@ -141,9 +141,19 @@ The system SHALL lock the player list when the game starts and reject late joine
 
 The `useRoom` hook SHALL use proper TypeScript types when accessing awareness local state, using `{ user?: Partial<Omit<Player, 'clientId'>> } | null` instead of `any`.
 
+#### Scenario: Local awareness state is absent
+
+- **WHEN** `useRoom` reads the local awareness state before the player has a profile
+- **THEN** it handles a `null` state or a missing `user` field without assuming any player fields are present
+
 ### Requirement: Client ID Sync
 
-Setting `myClientId` from the WebRTC awareness `clientID` within an effect is a legitimate pattern for syncing state from an external system and MAY use an `eslint-disable` comment.
+The `useRoom` hook SHALL set `myClientId` from the WebRTC awareness `clientID` when the provider initializes. The effect that synchronizes this external state MAY use an `eslint-disable` comment.
+
+#### Scenario: Local player receives the provider's client ID
+
+- **WHEN** the room provider initializes with an awareness `clientID` of `42`
+- **THEN** `useRoom` exposes `42` as `myClientId`
 
 ### Requirement: Extended Game Status
 

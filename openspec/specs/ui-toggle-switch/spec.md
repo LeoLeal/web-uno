@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Toggle Switch Specification
+
+## Purpose
+
+Defines how players see and change an on/off setting using a pointer or keyboard.
+
+## Requirements
 
 ### Requirement: Toggle switch displays on/off state
 The ToggleSwitch component SHALL visually indicate its checked state using distinct styling for on and off states.

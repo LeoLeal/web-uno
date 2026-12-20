@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Modal Specification
+
+## Purpose
+
+Defines how dialogs appear above the game, manage keyboard focus, and respond to dismissal requests.
+
+## Requirements
 
 ### Requirement: Modal uses native dialog element
 The Modal component SHALL use the native HTML `<dialog>` element opened with `.showModal()` to leverage built-in accessibility features.

@@ -39,6 +39,16 @@ The system SHALL validate that a card can be played against the current game sta
 
 The `useGamePlay` hook SHALL expose a derived `activeColor` getter that reads the top discard card's `color` property, returning `null` when the top card has no color.
 
+#### Scenario: Active color follows the top discard
+
+- **WHEN** a blue card becomes the top discard
+- **THEN** `activeColor` is `blue` regardless of the previous discard's color
+
+#### Scenario: Top discard has no color
+
+- **WHEN** the top discard is a Wild card with no chosen color
+- **THEN** `activeColor` is `null`
+
 ### Requirement: Skip card effect
 
 The system SHALL apply the Skip effect when a Skip card is played.
@@ -106,7 +116,7 @@ The system SHALL maintain accurate card counts for all players in the shared gam
 #### Scenario: Card count incremented on draw
 
 - **WHEN** a player draws a card (or is forced to draw)
-- **AND** their entry in `playerCardCounts` is incremented by the number of cards drawn
+- **THEN** their entry in `playerCardCounts` is incremented by the number of cards drawn
 
 ### Requirement: Shared card playability function
 

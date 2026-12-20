@@ -1,4 +1,10 @@
-## ADDED Requirements
+# Pill Button Group Specification
+
+## Purpose
+
+Defines how players select one option from a group of pill-shaped buttons using a pointer or keyboard.
+
+## Requirements
 
 ### Requirement: Pill button group displays options
 The PillButtonGroup component SHALL display a horizontal group of pill-shaped buttons for each option provided.

@@ -1,8 +1,10 @@
 # Homepage Design Specification
 
+## Purpose
+
 Visual design system for the homepage implementing the "Card Table" aesthetic.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Green felt background with texture
 

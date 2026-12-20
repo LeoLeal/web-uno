@@ -1,8 +1,10 @@
+# Scoring Specification
+
 ## Purpose
 
 This capability defines the scoring system for multi-round Uno games, including point calculation, cumulative score tracking, round management, and win conditions based on score limits.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Card point values
 The system SHALL assign point values to cards based on their symbol for scoring purposes.

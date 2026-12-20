@@ -59,3 +59,9 @@ The signaling server SHALL listen on a configurable port.
 ### Requirement: Message Type Safety
 
 The signaling server SHALL use typed message parsing (`{ type?: string; topics?: string[]; topic?: string }`) instead of `any` for incoming WebSocket messages.
+
+#### Scenario: Optional message fields
+
+- **WHEN** the server parses a WebSocket message
+- **THEN** the message type allows `type` and `topic` to be absent or strings
+- **AND** it allows `topics` to be absent or an array of strings
