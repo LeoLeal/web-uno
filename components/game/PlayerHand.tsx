@@ -1,11 +1,18 @@
 'use client';
 
+import { useState } from 'react';
 import { Card } from '@/lib/game/cards';
+import { FEEDBACK_MS } from '@/hooks/useDrawFeedback';
+import styles from './PlayerHand.module.css';
 import { UnoCard } from '@/components/ui/UnoCard';
 import { ChatInput } from './ChatInput';
 import { cn } from '@/lib/utils';
 
 interface PlayerHandProps {
+  children?: React.ReactNode;
+  handRef?: React.Ref<HTMLDivElement>;
+  pendingCards?: number;
+  skipId?: string;
   cards: Card[];
   playerNumber?: number;
   isMyTurn?: boolean;
@@ -23,6 +30,10 @@ interface PlayerHandProps {
  * Cards scale to fit within the screen width.
  */
 export const PlayerHand = ({
+  children,
+  handRef,
+  pendingCards = 0,
+  skipId,
   cards,
   playerNumber,
   isMyTurn = false,
@@ -34,6 +45,8 @@ export const PlayerHand = ({
   className
 }: PlayerHandProps) => {
   const cardCount = cards.length;
+  const [dismissedSkip, setDismissedSkip] = useState<string>();
+  if (isMyTurn && skipId && dismissedSkip !== skipId) setDismissedSkip(skipId);
 
   /**
    * Calculate card spacing to fit within screen width.
@@ -90,7 +103,7 @@ export const PlayerHand = ({
         <div className="absolute -inset-0 rounded-3xl bg-yellow-400/10 border border-yellow-400/30 animate-pulse pointer-events-none" />
       )}
 
-      <div className="flex items-end justify-center" style={{ minHeight: 140 }}>
+      <div ref={handRef} className="flex items-end justify-center" style={{ minHeight: 140 }}>
         {cards.map((card, index) => {
           const { rotation, translateY } = getCardTransform(index);
           const marginLeft = index === 0 ? 0 : cardSpacing;
@@ -103,6 +116,7 @@ export const PlayerHand = ({
               onClick={() => canClick && onCardClick(card)}
               className={cn(
                 "transition-transform duration-200 ease-out",
+                !isMyTurn && index >= cardCount - pendingCards && 'invisible',
                 canClick && "hover:-translate-y-6 hover:z-50 cursor-pointer",
                 isMyTurn && !isPlayable && "cursor-not-allowed",
                 !isMyTurn && "cursor-default"
@@ -123,9 +137,20 @@ export const PlayerHand = ({
         })}
       </div>
 
+      {!isMyTurn && skipId && skipId !== dismissedSkip && (
+        <div
+          key={skipId}
+          aria-hidden="true"
+          className={cn('absolute -top-8 left-1/2 -translate-x-1/2 z-60 rounded-full bg-(--felt-dark) px-3 py-0.5 text-red-400 font-black tracking-widest drop-shadow-md pointer-events-none', styles.skipped)}
+          style={{ animationDuration: `${FEEDBACK_MS}ms` }}
+        >
+          SKIPPED
+        </div>
+      )}
+
       {/* "Your turn" label */}
       {isMyTurn && (
-        <div className="absolute -top-8 left-1/2 -translate-x-1/2 text-yellow-400 text-sm font-bold uppercase tracking-widest animate-bounce z-40">
+        <div className="absolute -top-8 left-1/2 -translate-x-1/2 text-yellow-400 text-sm font-bold uppercase tracking-widest animate-bounce z-60">
           Your Turn!
         </div>
       )}
@@ -152,6 +177,7 @@ export const PlayerHand = ({
           You are player number <b>{playerNumber}</b>
         </div>
       )}
+      {children}
     </div>
   );
 };

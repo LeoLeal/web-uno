@@ -1,0 +1,12 @@
+.flight {
+  position: absolute;
+  opacity: 0;
+  animation: draw ease-out forwards;
+}
+
+@keyframes draw {
+  from { opacity: 1; transform: translate(0, 0); }
+  50% { opacity: 1; transform: translate(calc(var(--dx) / 2 + 14px), calc(var(--dy) / 2 - 16px)) rotate(9deg) scale(calc((1 + var(--scale)) / 2)); }
+  90% { opacity: 1; }
+  to { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(var(--scale)); }
+}

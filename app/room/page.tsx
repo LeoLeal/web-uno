@@ -11,6 +11,7 @@ import { useGameEngine } from '@/hooks/useGameEngine';
 import { useSessionResilience } from '@/hooks/useSessionResilience';
 import { useGamePlay } from '@/hooks/useGamePlay';
 import { useGameAudioFeedback } from '@/hooks/useGameAudioFeedback';
+import { useDrawFeedback } from '@/hooks/useDrawFeedback';
 import { useChatNetwork } from '@/hooks/useChatNetwork';
 import { CardColor } from '@/lib/game/cards';
 import { MAX_PLAYERS } from '@/lib/game/constants';
@@ -36,6 +37,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
   const {
     players,
     isSynced,
+    restoredOutcomes,
     updateMyState,
     myClientId,
     amIHost,
@@ -45,15 +47,18 @@ const RoomPageContent = ({ id }: { id: string }) => {
     reorderPlayers,
     randomizePlayers,
   } = useRoom(id);
-  const { status, currentTurn, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, initGame } = useGameState();
+  const { status, currentTurn, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, drawOutcomes, initGame } = useGameState();
   const { settings } = useGameSettings();
   const { hand } = usePlayerHand({ myClientId });
   const [hasJoined, setHasJoined] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // Chat Network — pass isMuted so incoming sounds respect mute state
-  const { messages: chatMessages, sendMessage } = useChatNetwork(id, myClientId, isSynced, players, isMuted);
+  // Keep the independent chat socket available for live plays arriving with recovery.
+  const { messages: chatMessages, sendMessage } = useChatNetwork(id, myClientId, isSynced || hasJoined, players, isMuted);
+  const feedback = useDrawFeedback({
+    history: drawOutcomes, restoredOutcomes, status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
+  });
 
   // Game engine — host-only deck management and dealing (hands delivered via Yjs)
   const { initializeGame, initializeRound, deckRef } = useGameEngine({
@@ -266,6 +271,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
             </>
           ) : (
             <GameBoard
+              feedback={feedback}
               players={players}
               myClientId={myClientId}
               hostId={hostId}

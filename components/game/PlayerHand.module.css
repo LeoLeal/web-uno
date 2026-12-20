@@ -1,0 +1,9 @@
+.skipped {
+  animation: skipped ease-out forwards;
+}
+
+@keyframes skipped {
+  from { opacity: 0; }
+  8%, 85% { opacity: 1; }
+  to { opacity: 0; }
+}

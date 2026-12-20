@@ -2,6 +2,9 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { WebrtcProvider } from 'y-webrtc';
 import { useGame } from '@/components/providers/GameProvider';
 import { MAX_PLAYERS } from '@/lib/game/constants';
+import type { DrawOutcome } from '@/lib/game/drawOutcomes';
+import { observeDrawRecovery } from '@/lib/game/drawRecovery';
+import { observeHostReachability } from '@/lib/game/hostReachability';
 import { getSignalingUrl } from '@/lib/config/signaling';
 
 export interface Player {
@@ -26,6 +29,7 @@ export const useRoom = (roomId: string) => {
   const { doc } = useGame();
   const [provider, setProvider] = useState<WebrtcProvider | null>(null);
   const [isSynced, setIsSynced] = useState(false);
+  const [restoredOutcomes, setRestoredOutcomes] = useState<DrawOutcome[]>();
   const [players, setPlayers] = useState<Player[]>([]);
   const [myClientId, setMyClientId] = useState<number | null>(null);
   const [hostId, setHostId] = useState<number | null | undefined>(undefined);
@@ -337,24 +341,27 @@ export const useRoom = (roomId: string) => {
     // Track if we've seen any other peers connect
     // This is the reliable signal that we're NOT the first peer
     let hasSeenOtherPeers = false;
-    
-    // Listen for peer connection events
-    // If we see other peers BEFORE claiming, we're a joiner
-    newProvider.on('peers', ({ webrtcPeers, bcPeers }: { webrtcPeers: string[], bcPeers: string[] }) => {
-      const totalPeers = webrtcPeers.length + bcPeers.length;
-      if (totalPeers > 0) {
-        hasSeenOtherPeers = true;
-      }
+    const recovery = observeDrawRecovery(doc, myId, baseline => {
+      setRestoredOutcomes(baseline);
+      setIsSynced(true);
     });
 
-    // Handle sync event - fires when we've synced with peers
-    newProvider.on('synced', ({ synced }: { synced: boolean }) => {
-      setIsSynced(synced);
-      // After sync completes, attempt to claim host
-      // The claim logic will check if conditions are met
-      if (synced) {
-        claimHostIfEligible();
-      }
+    newProvider.on('peers', ({ webrtcPeers, bcPeers }) => {
+      if (webrtcPeers.length || bcPeers.length) hasSeenOtherPeers = true;
+    });
+
+    // The provider can report a synced group of peers cut off from the host.
+    const stopTrackingHost = observeHostReachability(newProvider, () => gameState.get('hostId'), () => {
+      const status = gameState.get('status');
+      if (!status || status === 'LOBBY') return;
+      setIsSynced(false);
+      recovery.begin();
+    });
+
+    newProvider.on('synced', ({ synced }) => {
+      if (!synced || recovery.pending()) return;
+      setIsSynced(true);
+      claimHostIfEligible();
     });
     
     // For solo rooms: if after connecting to signaling we have no peers,
@@ -396,6 +403,8 @@ export const useRoom = (roomId: string) => {
     }
 
     return () => {
+      stopTrackingHost();
+      recovery.destroy();
       gameState.unobserve(handleGameStateChange);
       awareness.off('change', handleAwarenessChange);
       clearUnresolvedHostTimer();
@@ -451,6 +460,7 @@ export const useRoom = (roomId: string) => {
   return { 
     provider, 
     isSynced, 
+    restoredOutcomes,
     players, 
     myClientId,
     hostId,

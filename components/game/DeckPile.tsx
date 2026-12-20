@@ -4,6 +4,7 @@ import { UnoCard } from '@/components/ui/UnoCard';
 import { cn } from '@/lib/utils';
 
 interface DeckPileProps {
+  deckRef?: React.Ref<HTMLDivElement>;
   className?: string;
   /** Card dimensions - defaults to mobile size (80x120) */
   cardWidth?: number;
@@ -24,6 +25,7 @@ const DEFAULT_HEIGHT = 120;
  * Uses UnoCard with symbol='back' for consistent sizing with the discard pile.
  */
 export const DeckPile = ({
+  deckRef,
   className,
   cardWidth = DEFAULT_WIDTH,
   cardHeight = DEFAULT_HEIGHT,
@@ -35,6 +37,7 @@ export const DeckPile = ({
 
   return (
     <div
+      ref={deckRef}
       className={cn(
         'relative',
         canClick && 'cursor-pointer hover:scale-105 active:scale-95 transition-transform',

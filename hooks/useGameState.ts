@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
 import { Card } from '@/lib/game/cards';
 import { EndType } from '@/lib/game/constants';
+import { readOutcomes, type DrawOutcome } from '@/lib/game/drawOutcomes';
 
 export type GameStatus = 'LOBBY' | 'PLAYING' | 'PAUSED_WAITING_PLAYER' | 'ROUND_ENDED' | 'ENDED';
 export type { EndType };
@@ -34,6 +35,7 @@ export const useGameState = () => {
   const [lastRoundPoints, setLastRoundPoints] = useState<number>(0);
   const [statusBeforePause, setStatusBeforePause] = useState<GameStatus | null>(null);
   const [lastPlayedBy, setLastPlayedBy] = useState<number | null>(null);
+  const [drawOutcomes, setDrawOutcomes] = useState<DrawOutcome[]>();
 
   useEffect(() => {
     if (!doc) return;
@@ -92,6 +94,7 @@ export const useGameState = () => {
 
       const lastPlayed = gameStateMap.get('lastPlayedBy') as number | undefined;
       setLastPlayedBy(lastPlayed ?? null);
+      setDrawOutcomes(readOutcomes(gameStateMap));
     };
 
     gameStateMap.observe(handleChange);
@@ -133,6 +136,7 @@ export const useGameState = () => {
     lastRoundPoints,
     statusBeforePause,
     lastPlayedBy,
+    drawOutcomes,
     startGame,
     initGame,
   };

@@ -11,6 +11,7 @@ import { useCallback, useRef, useEffect } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
 import { Card, isWildDrawFour, CardSymbol, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard } from '@/lib/game/cards';
 import { createDeck, shuffle } from '@/lib/game/deck';
+import { recordOutcome } from '@/lib/game/drawOutcomes';
 import { Player } from '@/hooks/useRoom';
 import { calculateHandPoints } from '@/lib/game/scoring';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@/lib/game/constants';
@@ -39,6 +40,13 @@ interface UseGameEngineReturn {
   /** Reference to the deck (host-only, used for reshuffling orphan cards) */
   deckRef: React.RefObject<Card[]>;
 }
+
+const resetOutcomes = (state: Y.Map<unknown>, first: Card, recipient: number, count: number): void => {
+  state.set('drawOutcomes', []);
+  if (first.symbol === 'draw2' || first.symbol === 'skip') {
+    recordOutcome(state, { cause: first.symbol, initiator: null, recipient, count });
+  }
+};
 
 export const useGameEngine = ({
   players,
@@ -90,7 +98,8 @@ export const useGameEngine = ({
     turnOrder: number[],
     hands: Record<string, Card[]>,
     playerCardCounts: Record<number, number>
-  ): { initialTurn: number; initialDirection: 1 | -1 } => {
+  ): { initialTurn: number; initialDirection: 1 | -1; drawnCount: number } => {
+    let drawnCount = 0;
     let initialTurn = baseStartingPlayer;
     let initialDirection: 1 | -1 = 1;
 
@@ -115,6 +124,7 @@ export const useGameEngine = ({
       case 'draw2': {
         // Starting player draws 2 and is skipped
         const drawnCards = deckRef.current.splice(0, 2);
+        drawnCount = drawnCards.length;
         hands[String(baseStartingPlayer)].push(...drawnCards);
         playerCardCounts[baseStartingPlayer] += drawnCards.length;
         const draw2Index = (baseIndex + 1) % turnOrder.length;
@@ -132,7 +142,7 @@ export const useGameEngine = ({
         break;
     }
 
-    return { initialTurn, initialDirection };
+    return { initialTurn, initialDirection, drawnCount };
   }, []);
 
   const initializeGame = useCallback(() => {
@@ -157,7 +167,7 @@ export const useGameEngine = ({
     deckRef.current = deck;
 
     // 4. Apply first card effects
-    const { initialTurn, initialDirection } = applyFirstCardEffects(
+    const { initialTurn, initialDirection, drawnCount } = applyFirstCardEffects(
       firstCard,
       turnOrder[0], // Start with first player in order
       turnOrder,
@@ -178,6 +188,7 @@ export const useGameEngine = ({
       gameStateMap.set('playerCardCounts', playerCardCounts);
       gameStateMap.set('turnOrder', turnOrder);
       gameStateMap.set('lockedPlayers', lockedPlayers);
+      resetOutcomes(gameStateMap, firstCard, turnOrder[0], drawnCount);
       gameStateMap.set('lastPlayedBy', null); // Initial card is revealed, not played
 
       // Initialize multi-round game state
@@ -224,7 +235,7 @@ export const useGameEngine = ({
     const baseStartingPlayer = turnOrder[startingPlayerIndex];
 
     // 4. Apply first card effects
-    const { initialTurn, initialDirection } = applyFirstCardEffects(
+    const { initialTurn, initialDirection, drawnCount } = applyFirstCardEffects(
       firstCard,
       baseStartingPlayer,
       turnOrder,
@@ -240,6 +251,7 @@ export const useGameEngine = ({
       gameStateMap.set('discardPile', [firstCard]);
       gameStateMap.set('playerCardCounts', playerCardCounts);
       gameStateMap.set('currentRound', newRound);
+      resetOutcomes(gameStateMap, firstCard, baseStartingPlayer, drawnCount);
       gameStateMap.set('orphanHands', []); // Clear orphan hands
       gameStateMap.set('lastPlayedBy', null); // Initial card is revealed, not played
       // turnOrder and lockedPlayers are preserved (not modified)
@@ -377,10 +389,9 @@ export const useGameEngine = ({
             // Update card count
             const newCounts = { ...playerCardCounts };
             newCounts[clientId] = newHand.length;
-            gameStateMap.set('playerCardCounts', newCounts);
-
             // Check for win
             if (newHand.length === 0) {
+              gameStateMap.set('playerCardCounts', newCounts);
               if (scoreLimit === null) {
                 // Single-round game: end immediately
                 gameStateMap.set('status', 'ENDED');
@@ -430,10 +441,6 @@ export const useGameEngine = ({
             let newDirection = direction;
 
             switch (playedCard.symbol) {
-              case 'skip':
-                skipCount = 2;
-                break;
-
               case 'reverse':
                 newDirection = direction * -1;
                 gameStateMap.set('direction', newDirection);
@@ -445,24 +452,18 @@ export const useGameEngine = ({
                 }
                 break;
 
-              case 'draw2': {
-                const nextPlayerId = computeNextTurn(turnOrder, currentTurn, direction, 1);
-                const drawnCards = dealCards(2);
-                const nextPlayerHand = (dealtHandsMap.get(String(nextPlayerId)) as Card[]) || [];
-                dealtHandsMap.set(String(nextPlayerId), [...nextPlayerHand, ...drawnCards]);
-                newCounts[nextPlayerId] = nextPlayerHand.length + drawnCards.length;
-                gameStateMap.set('playerCardCounts', newCounts);
-                skipCount = 2;
-                break;
-              }
-
+              case 'skip':
+              case 'draw2':
               case 'wild-draw4': {
-                const nextPlayerId = computeNextTurn(turnOrder, currentTurn, direction, 1);
-                const drawnCards = dealCards(4);
-                const nextPlayerHand = (dealtHandsMap.get(String(nextPlayerId)) as Card[]) || [];
-                dealtHandsMap.set(String(nextPlayerId), [...nextPlayerHand, ...drawnCards]);
-                newCounts[nextPlayerId] = nextPlayerHand.length + drawnCards.length;
-                gameStateMap.set('playerCardCounts', newCounts);
+                const cause = playedCard.symbol;
+                const recipient = computeNextTurn(turnOrder, currentTurn, direction, 1);
+                const drawn = dealCards({ skip: 0, draw2: 2, 'wild-draw4': 4 }[cause]);
+                if (drawn.length) {
+                  const hand = (dealtHandsMap.get(String(recipient)) as Card[]) || [];
+                  dealtHandsMap.set(String(recipient), [...hand, ...drawn]);
+                  newCounts[recipient] = hand.length + drawn.length;
+                }
+                recordOutcome(gameStateMap, { cause, recipient, initiator: clientId, count: drawn.length });
                 skipCount = 2;
                 break;
               }
@@ -472,6 +473,7 @@ export const useGameEngine = ({
             }
 
             // Advance turn
+            gameStateMap.set('playerCardCounts', newCounts);
             const nextTurn = computeNextTurn(turnOrder, currentTurn, newDirection, skipCount);
             gameStateMap.set('currentTurn', nextTurn);
 
@@ -491,6 +493,9 @@ export const useGameEngine = ({
           // Execute DRAW_CARD
           doc.transact(() => {
             const drawnCards = dealCards(1);
+            if (drawnCards.length) {
+              recordOutcome(gameStateMap, { cause: 'draw', recipient: clientId, initiator: clientId, count: drawnCards.length });
+            }
             const newHand = [...playerHand, ...drawnCards];
             dealtHandsMap.set(clientIdStr, newHand);
 

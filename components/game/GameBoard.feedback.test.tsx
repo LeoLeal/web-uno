@@ -1,0 +1,150 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GameBoard } from '@/components/game/GameBoard';
+import { useDrawFeedback } from '@/hooks/useDrawFeedback';
+import { Drawer } from '@/components/ui/Drawer';
+import { ChatInput } from '@/components/game/ChatInput';
+import { useState } from 'react';
+import type { DrawOutcome } from '@/lib/game/drawOutcomes';
+import type { Card } from '@/lib/game/cards';
+
+const penalty: DrawOutcome = { id: 'p', initiator: 1, recipient: 2, cause: 'draw2', count: 2 };
+const hand: Card[] = [
+  { id: 'one', color: 'red', symbol: '1' },
+  { id: 'two', color: 'red', symbol: '2' },
+  { id: 'three', color: 'red', symbol: '3' },
+];
+const props = {
+  players: [1, 2, 3].map(clientId => ({ clientId, name: `P${clientId}`, isHost: clientId === 1 })),
+  hostId: 1, myClientId: 2, currentTurn: 3, turnOrder: [1, 2, 3], hand, discardPile: [hand[0]],
+  playerCardCounts: { 1: 3, 2: 3, 3: 4 }, feedback: [penalty], isMuted: true,
+};
+
+describe('game board feedback', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 80, 120));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const hidden = () => document.querySelectorAll('.invisible');
+
+  it('preserves an open drawer and focused draft and shows only the opponent reaction until expiry', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const sendMessage = vi.fn();
+    const timestamp = Date.now();
+    const Room = ({ history }: { history: DrawOutcome[] }) => {
+      const [open, setOpen] = useState(true);
+      const feedback = useDrawFeedback({
+        history, roomId: 'test', synced: true, status: 'PLAYING', myClientId: 2, sendMessage,
+      });
+      const messages = history.length ? [
+        { id: 'a', clientId: 1, text: '😈', timestamp },
+        { id: 'b', clientId: 2, text: '😭', timestamp },
+      ] : [];
+      return <>
+        <Drawer isOpen={open} onOpenChange={setOpen}>
+          <ChatInput onSendMessage={() => setOpen(false)} focusBehaviorOnSubmit="blur" />
+        </Drawer>
+        <GameBoard {...props} feedback={feedback} chatMessages={messages} />
+      </>;
+    };
+    const view = render(<Room history={[]} />);
+    const input = screen.getByRole('textbox');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'draft' } });
+    view.rerender(<Room history={[penalty]} />);
+    expect(sendMessage).toHaveBeenCalledWith('😭');
+    expect(screen.getByLabelText('Close drawer')).toBeVisible();
+    expect(input).toHaveValue('draft');
+    expect(input).toHaveFocus();
+    expect(screen.queryByText('😭')).toBeNull();
+    expect(screen.getByText('😈')).toBeVisible();
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.queryByText('😈')).toBeNull();
+  });
+
+  it.each(['skip', 'draw2', 'wild-draw4'] as const)('shows SKIPPED only to the recipient of %s', cause => {
+    const feedback = [{ ...penalty, cause, count: cause === 'skip' ? 0 : 2 }];
+    const view = render(<GameBoard {...props} feedback={feedback} />);
+    expect(screen.getByText('SKIPPED')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent('missed a turn');
+    if (cause === 'skip') expect(hidden()).toHaveLength(0);
+    view.rerender(<GameBoard {...props} feedback={feedback} myClientId={1} />);
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+  });
+
+  it('does not label voluntary draws or a direction change as skips', () => {
+    const view = render(<GameBoard {...props} feedback={[{ ...penalty, cause: 'draw', count: 1 }]} />);
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('You drew 1 card.');
+    view.rerender(<GameBoard {...props} feedback={[]} discardPile={[{ id: 'r', symbol: 'reverse', color: 'red' }]} />);
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+  });
+
+  it('keeps the newest skip until its own timer ends', () => {
+    const Board = ({ history }: { history: DrawOutcome[] }) => {
+      const feedback = useDrawFeedback({ history, roomId: 'test', synced: true, status: 'PLAYING' });
+      return <GameBoard {...props} feedback={feedback} />;
+    };
+    const view = render(<Board history={[]} />);
+    view.rerender(<Board history={[penalty]} />);
+    act(() => vi.advanceTimersByTime(1200));
+    view.rerender(<Board history={[penalty, { ...penalty, id: 'next' }]} />);
+    act(() => vi.advanceTimersByTime(800));
+    expect(screen.getByText('SKIPPED')).toBeVisible();
+    act(() => vi.advanceTimersByTime(1200));
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+  });
+
+  it('reserves incoming cards and reveals each at arrival', () => {
+    render(<GameBoard {...props} />);
+    expect(hidden()).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(hidden()).toHaveLength(1);
+    expect(hidden()[0].querySelector('img')).toHaveAttribute('alt', 'red 3 card');
+    act(() => vi.advanceTimersByTime(60));
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('allows an immediate play and keeps cards revealed after the turn', () => {
+    const onPlayCard = vi.fn();
+    const view = render(<GameBoard {...props} />);
+    view.rerender(<GameBoard {...props} currentTurn={2} onPlayCard={onPlayCard} canPlayCard={() => true} />);
+    expect(screen.getByText('Your Turn!')).toBeVisible();
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+    expect(hidden()).toHaveLength(0);
+    fireEvent.click(screen.getByAltText('red 3 card'));
+    expect(onPlayCard).toHaveBeenCalledWith('three');
+    view.rerender(<GameBoard {...props} />);
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('releases reservations on resize or cancellation', () => {
+    const view = render(<GameBoard {...props} />);
+    fireEvent(window, new Event('resize'));
+    expect(hidden()).toHaveLength(0);
+    view.rerender(<GameBoard {...props} feedback={[{ ...penalty, id: 'new' }]} />);
+    expect(hidden()).toHaveLength(2);
+    view.rerender(<GameBoard {...props} feedback={[]} />);
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('shows a stationary count when motion is reduced', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    render(<GameBoard {...props} />);
+    expect(screen.getByText('+2')).toBeVisible();
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('leaves cards visible if the deck cannot be measured', () => {
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect());
+    render(<GameBoard {...props} />);
+    expect(hidden()).toHaveLength(0);
+  });
+});

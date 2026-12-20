@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { DrawTrail } from '@/components/game/DrawTrail';
 import { Card, CardColor, isWildCard } from '@/lib/game/cards';
 import { Player } from '@/hooks/useRoom';
 import { OrphanHand } from '@/hooks/useGameState';
@@ -10,8 +11,10 @@ import { PlayerHand } from './PlayerHand';
 import { WildColorModal } from './WildColorModal';
 import { cn } from '@/lib/utils';
 import type { ChatMessage } from '@/lib/websocket/ChatNetwork';
+import type { DrawOutcome } from '@/lib/game/drawOutcomes';
 
 interface GameBoardProps {
+  feedback?: DrawOutcome[];
   /** All players in the game */
   players: Player[];
   /** Current player's client ID */
@@ -58,6 +61,7 @@ interface GameBoardProps {
  * Arranges opponents at top, table center in middle, player's hand at bottom.
  */
 export const GameBoard = ({
+  feedback = [],
   players,
   myClientId,
   hostId,
@@ -81,6 +85,14 @@ export const GameBoard = ({
   className,
 }: GameBoardProps) => {
   const [selectedWildCard, setSelectedWildCard] = useState<Card | null>(null);
+  const deckRef = useRef<HTMLDivElement>(null);
+  const handRef = useRef<HTMLDivElement>(null);
+  const avatars = useRef(new Map<number, HTMLDivElement>());
+  const [pendingCards, setPendingCards] = useState(0);
+  const registerAvatar = (id: number, node: HTMLDivElement | null) => {
+    if (node) avatars.current.set(id, node);
+    else avatars.current.delete(id);
+  };
 
   // Get disconnected player IDs from orphan hands
   const disconnectedIds = orphanHands.map((o) => o.originalClientId);
@@ -100,6 +112,7 @@ export const GameBoard = ({
     }));
 
   const isMyTurn = currentTurn === myClientId && !isFrozen;
+  const lastSkip = feedback.findLast(event => event.recipient === myClientId && event.cause !== 'draw');
 
   // Handle card click
   const handleCardClick = (card: Card) => {
@@ -141,12 +154,13 @@ export const GameBoard = ({
     >
       {/* Opponents row */}
       <div className="pt-2 mt-12 md:mt-8 flex-shrink-0">
-        <OpponentRow opponents={opponents} currentTurn={currentTurn} scores={scores} scoreLimit={scoreLimit} isMuted={isMuted} chatMessages={chatMessages} />
+        <OpponentRow registerAvatar={registerAvatar} opponents={opponents} currentTurn={currentTurn} scores={scores} scoreLimit={scoreLimit} isMuted={isMuted} chatMessages={chatMessages} />
       </div>
 
       {/* Table center — grows to fill available space, centered */}
       <div className="flex-1 flex items-center justify-center">
         <TableCenter
+          deckRef={deckRef}
           discardPile={discardPile}
           isMyTurn={isMyTurn}
           canDraw={canDraw}
@@ -157,16 +171,41 @@ export const GameBoard = ({
       </div>
 
       {/* Player's hand - now fixed positioned in PlayerHand component */}
-        <PlayerHand
-          cards={hand}
-          playerNumber={myClientId !== null ? playerNumbers.get(myClientId) : undefined}
-          isMyTurn={isMyTurn}
+      <PlayerHand
+        handRef={handRef}
+        pendingCards={pendingCards}
+        skipId={lastSkip?.id}
+        cards={hand}
+        playerNumber={myClientId !== null ? playerNumbers.get(myClientId) : undefined}
+        isMyTurn={isMyTurn}
         onCardClick={handleCardClick}
         canPlayCard={canPlayCard}
         score={myClientId !== null ? scores?.[myClientId] : undefined}
         showScore={scoreLimit !== null && scoreLimit !== undefined}
         onSendMessage={onSendMessage}
-      />
+      >
+        {feedback.map(event => event.count > 0 && playerNumbers.has(event.recipient) && (
+          <DrawTrail
+            key={event.id}
+            event={event}
+            local={event.recipient === myClientId}
+            reveal={isMyTurn || isFrozen}
+            setPendingCards={setPendingCards}
+            deckRef={deckRef}
+            handRef={handRef}
+            avatars={avatars}
+          />
+        ))}
+      </PlayerHand>
+
+      <div role="status" aria-relevant="additions" className="sr-only">
+        {feedback.map(event => {
+          const name = event.recipient === myClientId ? 'You' : opponents.find(p => p.clientId === event.recipient)?.name;
+          const draw = event.count ? ` drew ${event.count} ${event.count === 1 ? 'card' : 'cards'}` : '';
+          const skip = event.cause === 'draw' ? '' : `${draw ? ' and' : ''} missed a turn`;
+          return <span key={event.id}>{name ?? 'A player'}{draw}{skip}.</span>;
+        })}
+      </div>
 
       {/* Wild color selection modal */}
       <WildColorModal

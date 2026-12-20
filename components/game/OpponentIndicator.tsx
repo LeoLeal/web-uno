@@ -6,6 +6,7 @@ import { ChatBalloon } from './ChatBalloon';
 import type { ChatMessage } from '@/lib/websocket/ChatNetwork';
 
 interface OpponentIndicatorProps {
+  avatarRef?: React.Ref<HTMLDivElement>;
   clientId: number;
   name: string;
   avatar: string;
@@ -26,6 +27,7 @@ interface OpponentIndicatorProps {
  * Shows a crown icon above the avatar for the host.
  */
 export const OpponentIndicator = ({
+  avatarRef,
   clientId,
   name,
   avatar,
@@ -53,6 +55,7 @@ export const OpponentIndicator = ({
         )}
 
         <div
+          ref={avatarRef}
           className={cn(
             'relative w-16 md:w-20 h-16 md:h-20 rounded-full flex items-center justify-center text-3xl md:text-4xl',
             'bg-(--felt-dark) border-2 transition-all duration-300',

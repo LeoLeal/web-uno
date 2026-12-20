@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 
 interface TableCenterProps {
+  deckRef?: React.Ref<HTMLDivElement>;
   discardPile: Card[];
   className?: string;
   /** Whether it's the current player's turn */
@@ -31,6 +32,7 @@ const DESKTOP_HEIGHT = 195;
  * Center table area containing the deck pile and discard pile side by side.
  */
 export const TableCenter = ({ 
+  deckRef,
   discardPile, 
   className, 
   isMyTurn, 
@@ -54,6 +56,7 @@ export const TableCenter = ({
       {/* Deck pile */}
       <div className="flex flex-col items-center gap-2">
         <DeckPile
+          deckRef={deckRef}
           cardWidth={cardWidth}
           cardHeight={cardHeight}
           isMyTurn={isMyTurn}

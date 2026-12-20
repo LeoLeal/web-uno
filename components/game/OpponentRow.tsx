@@ -19,6 +19,7 @@ interface Opponent {
 }
 
 interface OpponentRowProps {
+  registerAvatar?: (id: number, node: HTMLDivElement | null) => void;
   opponents: Opponent[];
   currentTurn: number | null;
   scores?: Record<number, number>;
@@ -32,6 +33,7 @@ interface OpponentRowProps {
  * Horizontal row of opponents positioned evenly at the top of the game area.
  */
 export const OpponentRow = ({
+  registerAvatar,
   opponents,
   currentTurn,
   scores,
@@ -59,6 +61,7 @@ export const OpponentRow = ({
     >
       {opponents.map((opponent) => (
         <OpponentIndicator
+          avatarRef={node => registerAvatar?.(opponent.clientId, node)}
           key={opponent.clientId}
           clientId={opponent.clientId}
           name={opponent.name}
