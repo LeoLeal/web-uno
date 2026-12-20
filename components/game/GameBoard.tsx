@@ -6,6 +6,7 @@ import { Card, CardColor, isWildCard } from '@/lib/game/cards';
 import { Player } from '@/hooks/useRoom';
 import { OrphanHand } from '@/hooks/useGameState';
 import { OpponentRow } from './OpponentRow';
+import { PlayDirectionIndicator } from './PlayDirectionIndicator';
 import { TableCenter } from './TableCenter';
 import { PlayerHand } from './PlayerHand';
 import { WildColorModal } from './WildColorModal';
@@ -23,6 +24,7 @@ interface GameBoardProps {
   hostId: number | null | undefined;
   /** Whose turn it is */
   currentTurn: number | null;
+  direction: 1 | -1;
   /** Locked player turn order for the current game */
   turnOrder: number[];
   /** Current player's hand */
@@ -66,6 +68,7 @@ export const GameBoard = ({
   myClientId,
   hostId,
   currentTurn,
+  direction,
   turnOrder,
   hand,
   discardPile,
@@ -147,27 +150,38 @@ export const GameBoard = ({
   return (
     <div
       className={cn(
-        'flex flex-col flex-1 min-h-0 gap-4',
+        'flex flex-col flex-1 min-h-0',
         isFrozen && 'pointer-events-none opacity-75',
         className
       )}
     >
-      {/* Opponents row */}
-      <div className="pt-2 mt-12 md:mt-8 flex-shrink-0">
-        <OpponentRow registerAvatar={registerAvatar} opponents={opponents} currentTurn={currentTurn} scores={scores} scoreLimit={scoreLimit} isMuted={isMuted} chatMessages={chatMessages} />
-      </div>
-
-      {/* Table center — grows to fill available space, centered */}
-      <div className="flex-1 flex items-center justify-center">
-        <TableCenter
-          deckRef={deckRef}
-          discardPile={discardPile}
-          isMyTurn={isMyTurn}
-          canDraw={canDraw}
-          onDrawCard={onDrawCard}
-          lastPlayedBy={lastPlayedBy}
-          myClientId={myClientId}
+      {/* Keep scrolling above the fixed hand, turn label, and desktop chat. */}
+      <div className={cn(
+        'flex flex-1 flex-col min-h-0 mb-46 overflow-y-auto',
+        onSendMessage ? 'md:mb-67' : 'md:mb-50'
+      )}>
+        <OpponentRow
+          registerAvatar={registerAvatar}
+          opponents={opponents}
+          currentTurn={currentTurn}
+          scores={scores}
+          scoreLimit={scoreLimit}
+          isMuted={isMuted}
+          chatMessages={chatMessages}
         />
+        <PlayDirectionIndicator direction={direction} />
+
+        <div className="flex grow shrink-0 items-center justify-center mt-5 md:mt-7">
+          <TableCenter
+            deckRef={deckRef}
+            discardPile={discardPile}
+            isMyTurn={isMyTurn}
+            canDraw={canDraw}
+            onDrawCard={onDrawCard}
+            lastPlayedBy={lastPlayedBy}
+            myClientId={myClientId}
+          />
+        </div>
       </div>
 
       {/* Player's hand - now fixed positioned in PlayerHand component */}
@@ -198,7 +212,7 @@ export const GameBoard = ({
         ))}
       </PlayerHand>
 
-      <div role="status" aria-relevant="additions" className="sr-only">
+      <div role="status" aria-label="Card actions" aria-relevant="additions" className="sr-only">
         {feedback.map(event => {
           const name = event.recipient === myClientId ? 'You' : opponents.find(p => p.clientId === event.recipient)?.name;
           const draw = event.count ? ` drew ${event.count} ${event.count === 1 ? 'card' : 'cards'}` : '';

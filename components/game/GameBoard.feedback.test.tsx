@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameBoard } from '@/components/game/GameBoard';
 import { useDrawFeedback } from '@/hooks/useDrawFeedback';
@@ -17,6 +17,7 @@ const hand: Card[] = [
 const props = {
   players: [1, 2, 3].map(clientId => ({ clientId, name: `P${clientId}`, isHost: clientId === 1 })),
   hostId: 1, myClientId: 2, currentTurn: 3, turnOrder: [1, 2, 3], hand, discardPile: [hand[0]],
+  direction: 1 as const,
   playerCardCounts: { 1: 3, 2: 3, 3: 4 }, feedback: [penalty], isMuted: true,
 };
 
@@ -32,6 +33,35 @@ describe('game board feedback', () => {
   });
 
   const hidden = () => document.querySelectorAll('.invisible');
+
+  it('places play direction after opponents and before both piles', () => {
+    render(<GameBoard {...props} feedback={[]} />);
+    const label = screen.getByText('PLAY DIRECTION');
+    expect(screen.getByText('P3')).toAppearBefore(label);
+    expect(label).toAppearBefore(screen.getByText('Draw'));
+    expect(label).toAppearBefore(screen.getByText('Discard'));
+  });
+
+  it('keeps the full scored roster accessible separately from the direction and piles', () => {
+    const turnOrder = Array.from({ length: 10 }, (_, i) => i + 1);
+    const players = turnOrder.map(clientId => ({ clientId, name: `Player ${clientId}`, isHost: clientId === 1 }));
+    render(
+      <GameBoard
+        {...props}
+        players={players}
+        turnOrder={turnOrder}
+        scoreLimit={200}
+        scores={{ 10: 42 }}
+        feedback={[]}
+      />
+    );
+
+    const roster = screen.getByRole('region', { name: 'Opponents' });
+    expect(within(roster).getAllByText(/^Player \d+$/)).toHaveLength(9);
+    expect(within(roster).getByText('42 pts')).toBeVisible();
+    expect(roster).not.toContainElement(screen.getByText('PLAY DIRECTION'));
+    expect(roster).not.toContainElement(screen.getByText('Draw'));
+  });
 
   it('preserves an open drawer and focused draft and shows only the opponent reaction until expiry', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
@@ -72,7 +102,7 @@ describe('game board feedback', () => {
     const feedback = [{ ...penalty, cause, count: cause === 'skip' ? 0 : 2 }];
     const view = render(<GameBoard {...props} feedback={feedback} />);
     expect(screen.getByText('SKIPPED')).toBeVisible();
-    expect(screen.getByRole('status')).toHaveTextContent('missed a turn');
+    expect(screen.getByRole('status', { name: 'Card actions' })).toHaveTextContent('missed a turn');
     if (cause === 'skip') expect(hidden()).toHaveLength(0);
     view.rerender(<GameBoard {...props} feedback={feedback} myClientId={1} />);
     expect(screen.queryByText('SKIPPED')).toBeNull();
@@ -81,7 +111,7 @@ describe('game board feedback', () => {
   it('does not label voluntary draws or a direction change as skips', () => {
     const view = render(<GameBoard {...props} feedback={[{ ...penalty, cause: 'draw', count: 1 }]} />);
     expect(screen.queryByText('SKIPPED')).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent('You drew 1 card.');
+    expect(screen.getByRole('status', { name: 'Card actions' })).toHaveTextContent('You drew 1 card.');
     view.rerender(<GameBoard {...props} feedback={[]} discardPile={[{ id: 'r', symbol: 'reverse', color: 'red' }]} />);
     expect(screen.queryByText('SKIPPED')).toBeNull();
   });

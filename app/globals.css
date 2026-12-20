@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap');
 
+/* Desktop gameplay also needs space for the room header and chat field. */
+@custom-variant compact-board {
+  @media (width < 48rem) and (height < 47rem), (width >= 48rem) and (height < 55rem) {
+    @slot;
+  }
+}
+
+@custom-variant shallow-board {
+  @media (width >= 48rem) and (height < 45rem) {
+    @slot;
+  }
+}
+
 :root {
   /* Typography */
   --font-display: 'Playfair Display', Georgia, serif;

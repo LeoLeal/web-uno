@@ -58,12 +58,8 @@ describe('OpponentIndicator', () => {
     });
 
     it('should not apply dimmed styling when connected', () => {
-      const { container } = render(
-        <OpponentIndicator {...defaultProps} isDisconnected={false} />
-      );
-
-      // The avatar div should not have opacity-40 or grayscale
-      const avatarDiv = container.querySelector('.w-16');
+      render(<OpponentIndicator {...defaultProps} isDisconnected={false} />);
+      const avatarDiv = screen.getByText(defaultProps.avatar);
       expect(avatarDiv).not.toHaveClass('opacity-40');
       expect(avatarDiv).not.toHaveClass('grayscale');
     });

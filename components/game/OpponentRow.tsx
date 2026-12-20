@@ -54,8 +54,14 @@ export const OpponentRow = ({
 
   return (
     <div
+      role="region"
+      aria-label="Opponents"
+      tabIndex={0}
       className={cn(
-        'flex items-start basis-1/3 justify-center gap-12 gap-y-6 md:gap-10 flex-wrap',
+        'flex flex-wrap items-start justify-center gap-x-4 gap-y-6 md:gap-x-10',
+        'min-h-30 overflow-y-auto mt-6 pt-8 pb-4 md:mt-0 md:pt-10',
+        'compact-board:gap-x-3 compact-board:pt-4',
+        'shallow-board:min-h-10 shallow-board:py-1 shallow-board:gap-y-3',
         className
       )}
     >

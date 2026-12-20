@@ -29,6 +29,7 @@ import { GameBoard } from '@/components/game/GameBoard';
 import { Drawer } from '@/components/ui/Drawer';
 import { getAvatar } from '@/lib/avatar';
 import { formatRoomId } from '@/lib/room-code';
+import { cn } from '@/lib/utils';
 import { GameProvider } from '@/components/providers/GameProvider';
 
 const RoomPageContent = ({ id }: { id: string }) => {
@@ -47,7 +48,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
     reorderPlayers,
     randomizePlayers,
   } = useRoom(id);
-  const { status, currentTurn, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, drawOutcomes, initGame } = useGameState();
+  const { status, currentTurn, direction, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, drawOutcomes, initGame } = useGameState();
   const { settings } = useGameSettings();
   const { hand } = usePlayerHand({ myClientId });
   const [hasJoined, setHasJoined] = useState(false);
@@ -167,8 +168,11 @@ const RoomPageContent = ({ id }: { id: string }) => {
 
   /** Shared header JSX — rendered either inline (desktop/lobby) or inside the Drawer (mobile gameplay) */
   const headerContent = (
-    <div className="flex justify-between items-center border-b border-(--copper-border) pb-4 mt-4 flex-shrink-0">
-      <div className="flex flex-col">
+    <div className={cn(
+      'flex shrink-0 justify-between items-center border-b border-(--copper-border) pb-4 mt-4',
+      isGameplay && 'md:compact-board:mt-0 md:compact-board:pb-1'
+    )}>
+      <div className={cn('flex flex-col', isGameplay && 'md:compact-board:flex-row md:compact-board:items-center md:compact-board:gap-4')}>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <span className="text-(--cream)">P2P Uno</span>
           <span className="text-xs bg-(--felt-dark) px-2 py-1 rounded text-(--cream-dark) font-mono border border-(--copper-border)">BETA</span>
@@ -206,7 +210,10 @@ const RoomPageContent = ({ id }: { id: string }) => {
   );
 
   return (
-    <main className="relative z-10 flex flex-col h-dvh items-center p-4 pb-8 md:pb-4">
+    <main className={cn(
+      'relative z-10 flex flex-col h-dvh items-center p-4 pb-8 md:pb-4',
+      isGameplay && 'md:compact-board:pt-2'
+    )}>
 
       {/* Mobile gameplay drawer — contains header + chat input, hidden on desktop */}
       {isGameplay && (
@@ -228,15 +235,14 @@ const RoomPageContent = ({ id }: { id: string }) => {
         </Drawer>
       )}
 
-      <div className="w-full max-w-6xl flex-1 flex flex-col">
+      <div className="w-full max-w-6xl flex-1 flex flex-col min-h-0">
 
         {/* Header — visible on desktop always, and on mobile during lobby */}
         <div className={isGameplay ? 'hidden md:block' : ''}>
           {headerContent}
         </div>
 
-        {/* Game Area */}
-        <div className="flex-1 flex flex-col min-h-0 pb-24 md:pb-0">
+        <div className={cn('flex-1 flex flex-col min-h-0', !isGameplay && 'pb-24 md:pb-0')}>
           {status === 'LOBBY' ? (
             <>
               <div className="mb-6 mt-4 flex items-center justify-between">
@@ -276,6 +282,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
               myClientId={myClientId}
               hostId={hostId}
               currentTurn={currentTurn}
+              direction={direction}
               turnOrder={turnOrder}
               hand={hand}
               discardPile={discardPile}
