@@ -10,6 +10,20 @@ import {
 } from './cards';
 
 describe('Card predicates', () => {
+  it.each(['draw2', 'wild-draw4'] as const)('uses the latest %s at a total of four', symbol => {
+    const top: Card = { id: 'top', symbol, color: 'red' };
+    const two: Card = { id: '2', symbol: 'draw2', color: symbol === 'draw2' ? 'blue' : 'red' };
+    const four: Card = { id: '4', symbol: 'wild-draw4' };
+    const others: Card[] = [
+      { id: 'wild', symbol: 'wild' }, { id: '5', symbol: '5', color: 'red' },
+      { id: 'skip', symbol: 'skip', color: 'red' }, { id: 'rev', symbol: 'reverse', color: 'red' },
+    ];
+    expect(hasPlayableCard(others, top, 4)).toBe(false);
+    expect(isCardPlayable(two, top, 4)).toBe(symbol === 'draw2');
+    expect(hasPlayableCard([...others, four], top, 4)).toBe(true);
+    for (const card of [...others, two]) expect(isCardPlayable(card, top, 0)).toBe(true);
+  });
+
   describe('isWildCard', () => {
     it('should return true for wild', () => {
       const card: Card = { id: '1', symbol: 'wild' };

@@ -2,7 +2,7 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { useGameSettings } from './useGameSettings';
-import { DEFAULT_SETTINGS, GameSettings } from '@/lib/game/settings';
+import { DEFAULT_SETTINGS, GameSettings, getSettingsSummary } from '@/lib/game/settings';
 
 // Mock the GameProvider
 const mockDoc = new Y.Doc();
@@ -87,6 +87,18 @@ describe('useGameSettings', () => {
   });
 
   describe('updateSettings', () => {
+    it('replicates the enabled summary and reset to a peer', () => {
+      const { result } = renderHook(() => useGameSettings());
+      const peer = new Y.Doc();
+      for (const drawStacking of [true, false]) {
+        act(() => result.current.updateSettings({ ...DEFAULT_SETTINGS, drawStacking }));
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(mockDoc));
+        const settings = peer.getMap('gameSettings').toJSON() as GameSettings;
+        expect(settings).toEqual(result.current.settings);
+        expect(getSettingsSummary(settings)).toBe(`${drawStacking ? 'Stacking' : 'No stacking'} · 7 cards · Single Round`);
+      }
+    });
+
     it('should update all settings in Yjs document', () => {
       const { result } = renderHook(() => useGameSettings());
 

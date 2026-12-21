@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { GameSettingsModal } from './GameSettingsModal';
+import { BoardSettings } from '@/components/game/BoardSettings';
 import { DEFAULT_SETTINGS, GameSettings } from '@/lib/game/settings';
 import infoTooltipStyles from '../ui/InfoTooltip.module.css';
 
@@ -146,7 +147,9 @@ describe('GameSettingsModal', () => {
       const toggle = document.getElementById('setting-drawStacking') as HTMLElement;
       expect(toggle).toHaveAttribute('aria-checked', 'false');
 
-      // Draw Stacking is disabled (unimplemented) — toggle the implemented Force Play instead
+      expect(toggle).toBeEnabled();
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
       const forcePlayToggle = screen.getByRole('switch', { name: /force play/i });
       expect(forcePlayToggle).toHaveAttribute('aria-checked', 'false');
       fireEvent.click(forcePlayToggle);
@@ -159,8 +162,8 @@ describe('GameSettingsModal', () => {
       const onSave = vi.fn();
       render(<GameSettingsModal {...defaultProps} onSave={onSave} />);
 
-      // Make some changes — toggle only the implemented Force Play rule
       fireEvent.click(screen.getByRole('radio', { name: '10' }));
+      fireEvent.click(screen.getByRole('switch', { name: /draw stacking/i }));
       fireEvent.click(screen.getByRole('switch', { name: /force play/i }));
 
       // Save
@@ -169,6 +172,7 @@ describe('GameSettingsModal', () => {
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           startingHandSize: 10,
+          drawStacking: true,
           forcePlay: true,
         })
       );
@@ -227,6 +231,22 @@ describe('GameSettingsModal', () => {
   });
 
   describe('accessibility', () => {
+    it('explains equal-or-higher stacking separately from the manual warning on both surfaces', () => {
+      const view = render(<GameSettingsModal {...defaultProps} />);
+      const lobby = screen.getByText(/Equal-or-higher stacking/).textContent;
+      view.unmount();
+      render(<BoardSettings settings={{ ...DEFAULT_SETTINGS, drawStacking: true }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Draw Stacking' }));
+      const board = screen.getByRole('tooltip').textContent;
+      for (const text of [lobby, board]) {
+        expect(text).toContain('Equal-or-higher stacking');
+        expect(text).toContain('a +2 or +4 on a +2, and only a +4 on a +4');
+        expect(text).toContain('adds to the penalty passed to the next player');
+        expect(text).toContain("With Force Play enabled, you must stack if you can and automatically draw the total if you can't");
+        expect(text).not.toMatch(/bluff|automatic penalty draws are disabled|tap the draw pile/i);
+      }
+    });
+
     it('should have aria-labelledby on modal', () => {
       render(<GameSettingsModal {...defaultProps} />);
 
@@ -249,7 +269,6 @@ describe('GameSettingsModal', () => {
 
       // Unimplemented rules should be disabled (query by element ID)
       const unimplementedIds = [
-        'setting-drawStacking',
         'setting-jumpIn',
         'setting-zeroSwap',
         'setting-sevenSwap',
@@ -271,8 +290,7 @@ describe('GameSettingsModal', () => {
       render(<GameSettingsModal {...defaultProps} />);
 
       const comingSoonLabels = screen.getAllByText('Coming soon');
-      // There should be 5 "Coming soon" labels (all rules except forcePlay)
-      expect(comingSoonLabels).toHaveLength(5);
+      expect(comingSoonLabels).toHaveLength(4);
     });
 
     it('should NOT show "Coming soon" for Force Play', () => {

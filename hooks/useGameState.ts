@@ -36,6 +36,7 @@ export const useGameState = () => {
   const [statusBeforePause, setStatusBeforePause] = useState<GameStatus | null>(null);
   const [lastPlayedBy, setLastPlayedBy] = useState<number | null>(null);
   const [drawOutcomes, setDrawOutcomes] = useState<DrawOutcome[]>();
+  const [pendingDrawCount, setPendingDrawCount] = useState(0);
 
   useEffect(() => {
     if (!doc) return;
@@ -95,6 +96,7 @@ export const useGameState = () => {
       const lastPlayed = gameStateMap.get('lastPlayedBy') as number | undefined;
       setLastPlayedBy(lastPlayed ?? null);
       setDrawOutcomes(readOutcomes(gameStateMap));
+      setPendingDrawCount((gameStateMap.get('pendingDrawCount') as number | undefined) ?? 0);
     };
 
     gameStateMap.observe(handleChange);
@@ -137,6 +139,7 @@ export const useGameState = () => {
     statusBeforePause,
     lastPlayedBy,
     drawOutcomes,
+    pendingDrawCount,
     startGame,
     initGame,
   };

@@ -60,7 +60,7 @@ export const OpponentRow = ({
       className={cn(
         'flex flex-wrap items-start justify-center gap-x-4 gap-y-6 md:gap-x-10',
         'min-h-30 overflow-y-auto mt-6 pt-8 pb-4 md:mt-0 md:pt-10',
-        'compact-board:gap-x-3 compact-board:pt-4',
+        'compact-board:min-h-24 compact-board:gap-x-3 compact-board:pt-4',
         'shallow-board:min-h-10 shallow-board:py-1 shallow-board:gap-y-3',
         className
       )}

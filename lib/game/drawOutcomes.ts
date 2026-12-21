@@ -11,6 +11,7 @@ export interface DrawOutcome {
 
 // Keep consecutive actions distinguishable even when peers receive a batch.
 export const HISTORY_LIMIT = 16;
+const MAX_PENALTY = 8 * 2 + 4 * 4;
 
 export const readOutcomes = (state: SharedMap<unknown>): DrawOutcome[] => {
   const history = state.get('drawOutcomes');
@@ -19,7 +20,8 @@ export const readOutcomes = (state: SharedMap<unknown>): DrawOutcome[] => {
     typeof item?.id === 'string' && Number.isInteger(item.recipient) &&
     (item.initiator === null || Number.isInteger(item.initiator)) &&
     ['draw', 'draw2', 'wild-draw4', 'skip'].includes(item.cause) &&
-    Number.isInteger(item.count) && item.count >= 0 && item.count <= 4
+    Number.isInteger(item.count) && item.count >= 0 &&
+    item.count <= (item.cause === 'draw2' || item.cause === 'wild-draw4' ? MAX_PENALTY : 4)
   );
 };
 

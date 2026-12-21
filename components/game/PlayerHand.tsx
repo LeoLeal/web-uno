@@ -80,15 +80,15 @@ export const PlayerHand = ({
   const getCardTransform = (index: number): { rotation: number; translateY: number } => {
     if (cardCount <= 1) return { rotation: 0, translateY: 0 };
 
-    // Max total fan angle scales with card count but caps out
-    const maxFanAngle = Math.min(cardCount * 5, 60);
+    // A long hand can scroll past the player label, so keep its ends above it.
+    const maxFanAngle = Math.min(cardCount * 5, 40);
     const angleStep = maxFanAngle / (cardCount - 1);
     const startAngle = -maxFanAngle / 2;
     const rotation = startAngle + index * angleStep;
 
     // Parabolic vertical offset: center cards are highest
     const normalizedPos = (index / (cardCount - 1)) * 2 - 1; // -1 to 1
-    const translateY = normalizedPos * normalizedPos * 20; // Parabolic curve
+    const translateY = normalizedPos * normalizedPos * 4;
 
     return { rotation, translateY };
   };
@@ -103,7 +103,7 @@ export const PlayerHand = ({
         <div className="absolute -inset-0 rounded-3xl bg-yellow-400/10 border border-yellow-400/30 animate-pulse pointer-events-none" />
       )}
 
-      <div ref={handRef} className="flex items-end justify-center" style={{ minHeight: 140 }}>
+      <div ref={handRef} className="relative bottom-5 -my-8 flex min-h-51 max-w-full items-end justify-center-safe overflow-x-auto overflow-y-hidden px-5 py-8 md:bottom-6">
         {cards.map((card, index) => {
           const { rotation, translateY } = getCardTransform(index);
           const marginLeft = index === 0 ? 0 : cardSpacing;
@@ -111,14 +111,17 @@ export const PlayerHand = ({
           const canClick = isMyTurn && onCardClick && isPlayable;
 
           return (
-            <div
+            <button
               key={card.id}
+              type="button"
+              disabled={!canClick}
+              aria-label={card.symbol === 'wild-draw4' ? 'Wild +4' : card.symbol === 'wild' ? 'Wild' : undefined}
               onClick={() => canClick && onCardClick(card)}
               className={cn(
-                "transition-transform duration-200 ease-out",
+                "shrink-0 transition-transform duration-200 ease-out",
                 !isMyTurn && index >= cardCount - pendingCards && 'invisible',
                 canClick && "hover:-translate-y-6 hover:z-50 cursor-pointer",
-                isMyTurn && !isPlayable && "cursor-not-allowed",
+                isMyTurn && !isPlayable && "cursor-not-allowed brightness-50",
                 !isMyTurn && "cursor-default"
               )}
               style={{
@@ -132,7 +135,7 @@ export const PlayerHand = ({
                 symbol={card.symbol}
                 size="md"
               />
-            </div>
+            </button>
           );
         })}
       </div>

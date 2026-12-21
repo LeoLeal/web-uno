@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { DrawTrail } from '@/components/game/DrawTrail';
+import { BoardSettings } from '@/components/game/BoardSettings';
+import { DEFAULT_SETTINGS, type GameSettings } from '@/lib/game/settings';
 import { Card, CardColor, isWildCard } from '@/lib/game/cards';
 import { Player } from '@/hooks/useRoom';
 import { OrphanHand } from '@/hooks/useGameState';
@@ -15,6 +17,8 @@ import type { ChatMessage } from '@/lib/websocket/ChatNetwork';
 import type { DrawOutcome } from '@/lib/game/drawOutcomes';
 
 interface GameBoardProps {
+  settings?: GameSettings;
+  pendingDrawCount?: number;
   feedback?: DrawOutcome[];
   /** All players in the game */
   players: Player[];
@@ -63,6 +67,8 @@ interface GameBoardProps {
  * Arranges opponents at top, table center in middle, player's hand at bottom.
  */
 export const GameBoard = ({
+  settings = DEFAULT_SETTINGS,
+  pendingDrawCount = 0,
   feedback = [],
   players,
   myClientId,
@@ -74,7 +80,7 @@ export const GameBoard = ({
   discardPile,
   playerCardCounts,
   scores,
-  scoreLimit,
+  scoreLimit = settings.scoreLimit,
   orphanHands = [],
   isFrozen = false,
   isMuted = false,
@@ -114,7 +120,7 @@ export const GameBoard = ({
       isDisconnected: disconnectedIds.includes(p.clientId),
     }));
 
-  const isMyTurn = currentTurn === myClientId && !isFrozen;
+  const isMyTurn = myClientId !== null && currentTurn === myClientId && !isFrozen;
   const lastSkip = feedback.findLast(event => event.recipient === myClientId && event.cause !== 'draw');
 
   // Handle card click
@@ -136,7 +142,7 @@ export const GameBoard = ({
 
   // Handle wild color selection
   const handleColorSelect = (color: CardColor) => {
-    if (selectedWildCard && onPlayCard) {
+    if (isMyTurn && selectedWildCard && onPlayCard && canPlayCard?.(selectedWildCard)) {
       onPlayCard(selectedWildCard.id, color);
     }
     setSelectedWildCard(null);
@@ -157,31 +163,35 @@ export const GameBoard = ({
     >
       {/* Keep scrolling above the fixed hand, turn label, and desktop chat. */}
       <div className={cn(
-        'flex flex-1 flex-col min-h-0 mb-46 overflow-y-auto',
-        onSendMessage ? 'md:mb-67' : 'md:mb-50'
+        'flex flex-1 flex-col min-h-0 mb-46',
+        onSendMessage ? 'md:mb-70' : 'md:mb-52'
       )}>
-        <OpponentRow
-          registerAvatar={registerAvatar}
-          opponents={opponents}
-          currentTurn={currentTurn}
-          scores={scores}
-          scoreLimit={scoreLimit}
-          isMuted={isMuted}
-          chatMessages={chatMessages}
-        />
-        <PlayDirectionIndicator direction={direction} />
-
-        <div className="flex grow shrink-0 items-center justify-center mt-5 md:mt-7">
-          <TableCenter
-            deckRef={deckRef}
-            discardPile={discardPile}
-            isMyTurn={isMyTurn}
-            canDraw={canDraw}
-            onDrawCard={onDrawCard}
-            lastPlayedBy={lastPlayedBy}
-            myClientId={myClientId}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <OpponentRow
+            registerAvatar={registerAvatar}
+            opponents={opponents}
+            currentTurn={currentTurn}
+            scores={scores}
+            scoreLimit={scoreLimit}
+            isMuted={isMuted}
+            chatMessages={chatMessages}
           />
+          <PlayDirectionIndicator direction={direction} />
+
+          <div className="mt-4 flex grow shrink-0 items-center justify-center md:mt-7 shallow-board:mt-4">
+            <TableCenter
+              pendingDrawCount={pendingDrawCount}
+              deckRef={deckRef}
+              discardPile={discardPile}
+              isMyTurn={isMyTurn}
+              canDraw={canDraw}
+              onDrawCard={onDrawCard}
+              lastPlayedBy={lastPlayedBy}
+              myClientId={myClientId}
+            />
+          </div>
         </div>
+        <BoardSettings settings={settings} />
       </div>
 
       {/* Player's hand - now fixed positioned in PlayerHand component */}

@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, type CSSProperties, type Dispatch, type Reac
 import { createPortal } from 'react-dom';
 import { UnoCard } from '@/components/ui/UnoCard';
 import type { DrawOutcome } from '@/lib/game/drawOutcomes';
+import { FEEDBACK_MS } from '@/hooks/useDrawFeedback';
 import styles from './DrawTrail.module.css';
 
 const FLIGHT_MS = 400;
@@ -27,6 +28,8 @@ export const DrawTrail = ({
   const [released, setReleased] = useState(false);
   if (reveal && !released) setReleased(true);
   const delay = event.initiator !== null && event.cause !== 'draw' ? DISCARD_MS : 0;
+  // Reserve one interval before cleanup so the last card can finish its flight.
+  const stagger = Math.min(STAGGER_MS, Math.floor((FEEDBACK_MS - delay - FLIGHT_MS) / Math.max(1, event.count)));
 
   useLayoutEffect(() => {
     const target = local ? handRef.current : avatars.current.get(event.recipient);
@@ -55,7 +58,7 @@ export const DrawTrail = ({
     };
     measure();
     const timers = Array.from({ length: event.count }, (_, index) =>
-      window.setTimeout(() => setArrived(index + 1), delay + index * STAGGER_MS + FLIGHT_MS)
+      window.setTimeout(() => setArrived(index + 1), delay + index * stagger + FLIGHT_MS)
     );
     // The discard entrance can temporarily shift the board by a scrollbar width.
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
@@ -72,7 +75,7 @@ export const DrawTrail = ({
       window.removeEventListener('resize', finish);
       motion?.removeEventListener('change', finish);
     };
-  }, [event, delay, local, deckRef, handRef, avatars]);
+  }, [event, delay, stagger, local, deckRef, handRef, avatars]);
 
   // Draws append to the hand. Each trail reserves just its own outstanding slots.
   useLayoutEffect(() => {
@@ -94,7 +97,7 @@ export const DrawTrail = ({
     <div aria-hidden="true" className="fixed inset-0 z-50 overflow-hidden pointer-events-none">
       {Array.from({ length: event.count }, (_, index) => index >= arrived && (
         <div key={index} className={styles.flight} style={{
-          ...path, animationDelay: `${delay + index * STAGGER_MS}ms`, animationDuration: `${FLIGHT_MS}ms`,
+          ...path, animationDelay: `${delay + index * stagger}ms`, animationDuration: `${FLIGHT_MS}ms`,
         }}>
           <UnoCard symbol="back" style={{ width: '100%', height: '100%' }} />
         </div>

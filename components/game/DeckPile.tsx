@@ -4,6 +4,7 @@ import { UnoCard } from '@/components/ui/UnoCard';
 import { cn } from '@/lib/utils';
 
 interface DeckPileProps {
+  pendingDrawCount?: number;
   deckRef?: React.Ref<HTMLDivElement>;
   className?: string;
   /** Card dimensions - defaults to mobile size (80x120) */
@@ -25,6 +26,7 @@ const DEFAULT_HEIGHT = 120;
  * Uses UnoCard with symbol='back' for consistent sizing with the discard pile.
  */
 export const DeckPile = ({
+  pendingDrawCount = 0,
   deckRef,
   className,
   cardWidth = DEFAULT_WIDTH,
@@ -38,6 +40,16 @@ export const DeckPile = ({
   return (
     <div
       ref={deckRef}
+      role="button"
+      aria-disabled={!canClick}
+      aria-label={pendingDrawCount > 0 ? `Draw pile: ${pendingDrawCount} cards pending` : 'Draw pile'}
+      tabIndex={canClick ? 0 : -1}
+      onKeyDown={event => {
+        if (canClick && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          if (!event.repeat) onClick();
+        }
+      }}
       className={cn(
         'relative',
         canClick && 'cursor-pointer hover:scale-105 active:scale-95 transition-transform',
@@ -61,6 +73,11 @@ export const DeckPile = ({
           <UnoCard symbol="back" style={{ width: cardWidth, height: cardHeight }} />
         </div>
       ))}
+      {pendingDrawCount > 0 && (
+        <span aria-hidden="true" className="absolute -right-3 -top-3 z-10 rounded-full border-2 border-yellow-200 bg-yellow-400 px-3 py-1 text-xl font-black text-black shadow-lg">
+          +{pendingDrawCount}
+        </span>
+      )}
     </div>
   );
 };

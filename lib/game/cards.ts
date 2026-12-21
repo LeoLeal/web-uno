@@ -66,8 +66,12 @@ export const isNumberCard = (card: Card): boolean =>
  * Checks if a card can be played against the current top discard card.
  * Pure function shared by host validation and client pre-validation.
  */
-export const isCardPlayable = (card: Card, topDiscard: Card | null): boolean => {
+export const isCardPlayable = (card: Card, topDiscard: Card | null, pendingDrawCount = 0): boolean => {
   if (!topDiscard) return false;
+  if (pendingDrawCount > 0) {
+    if (topDiscard.symbol === 'wild-draw4') return isWildDrawFour(card);
+    return topDiscard.symbol === 'draw2' && (card.symbol === 'draw2' || isWildDrawFour(card));
+  }
 
   const activeColor = topDiscard.color ?? null;
 
@@ -90,8 +94,8 @@ export const isCardPlayable = (card: Card, topDiscard: Card | null): boolean => 
  * Checks if a player's hand contains any playable card against the top discard.
  * Used by Force Play rule to determine if drawing is allowed.
  */
-export const hasPlayableCard = (hand: Card[], topDiscard: Card | null): boolean =>
-  hand.some((card) => isCardPlayable(card, topDiscard));
+export const hasPlayableCard = (hand: Card[], topDiscard: Card | null, pendingDrawCount = 0): boolean =>
+  hand.some((card) => isCardPlayable(card, topDiscard, pendingDrawCount));
 
 /**
  * Player action types for the action queue system.

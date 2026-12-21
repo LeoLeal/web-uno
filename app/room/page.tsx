@@ -57,9 +57,6 @@ const RoomPageContent = ({ id }: { id: string }) => {
 
   // Keep the independent chat socket available for live plays arriving with recovery.
   const { messages: chatMessages, sendMessage } = useChatNetwork(id, myClientId, isSynced || hasJoined, players, isMuted);
-  const feedback = useDrawFeedback({
-    history: drawOutcomes, restoredOutcomes, status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
-  });
 
   // Game engine — host-only deck management and dealing (hands delivered via Yjs)
   const { initializeGame, initializeRound, deckRef } = useGameEngine({
@@ -69,6 +66,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
     isHost: amIHost,
     scoreLimit: settings.scoreLimit,
     forcePlay: settings.forcePlay,
+    drawStacking: settings.drawStacking,
   });
 
   // Session resilience — host-only disconnect handling and pause management
@@ -81,16 +79,25 @@ const RoomPageContent = ({ id }: { id: string }) => {
     playerCardCounts,
     activePlayers: players,
     deckRef,
+    drawStacking: settings.drawStacking,
+    forcePlay: settings.forcePlay,
     isHost: amIHost,
   });
 
   // Gameplay — action submission and validation
-  const { submitAction, canPlayCard, canDraw } = useGamePlay(myClientId, {
+  const { submitAction, canPlayCard, canDraw, pendingDrawCount } = useGamePlay(myClientId, {
     forcePlay: settings.forcePlay,
+    drawStacking: settings.drawStacking,
     hand,
   });
 
+  const feedback = useDrawFeedback({
+    drawStacking: settings.drawStacking, pendingDrawCount, isMuted,
+    history: drawOutcomes, restoredOutcomes, status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
+  });
+
   useGameAudioFeedback({
+    drawStacking: settings.drawStacking,
     status,
     myClientId,
     currentTurn,
@@ -277,6 +284,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
             </>
           ) : (
             <GameBoard
+              pendingDrawCount={pendingDrawCount}
               feedback={feedback}
               players={players}
               myClientId={myClientId}
@@ -288,9 +296,9 @@ const RoomPageContent = ({ id }: { id: string }) => {
               discardPile={discardPile}
               playerCardCounts={playerCardCounts}
               scores={scores}
-              scoreLimit={settings.scoreLimit}
+              settings={settings}
               orphanHands={orphanHands}
-              isFrozen={status === 'PAUSED_WAITING_PLAYER' || status === 'ROUND_ENDED'}
+              isFrozen={status !== 'PLAYING'}
               isMuted={isMuted}
               lastPlayedBy={lastPlayedBy}
               onPlayCard={handlePlayCard}

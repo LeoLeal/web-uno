@@ -9,7 +9,8 @@
 
 import { useCallback, useRef, useEffect } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
-import { Card, isWildDrawFour, CardSymbol, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard } from '@/lib/game/cards';
+import { CARD_COLORS, Card, isWildDrawFour, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard } from '@/lib/game/cards';
+import { dealCards, nextSeat, passPenalty, settlePenalty } from '@/lib/game/penalties';
 import { createDeck, shuffle } from '@/lib/game/deck';
 import { recordOutcome } from '@/lib/game/drawOutcomes';
 import { Player } from '@/hooks/useRoom';
@@ -30,6 +31,7 @@ interface UseGameEngineOptions {
   scoreLimit: number | null;
   /** Whether Force Play house rule is enabled */
   forcePlay?: boolean;
+  drawStacking?: boolean;
 }
 
 interface UseGameEngineReturn {
@@ -41,13 +43,6 @@ interface UseGameEngineReturn {
   deckRef: React.RefObject<Card[]>;
 }
 
-const resetOutcomes = (state: Y.Map<unknown>, first: Card, recipient: number, count: number): void => {
-  state.set('drawOutcomes', []);
-  if (first.symbol === 'draw2' || first.symbol === 'skip') {
-    recordOutcome(state, { cause: first.symbol, initiator: null, recipient, count });
-  }
-};
-
 export const useGameEngine = ({
   players,
   myClientId,
@@ -55,6 +50,7 @@ export const useGameEngine = ({
   isHost,
   scoreLimit,
   forcePlay = false,
+  drawStacking = false,
 }: UseGameEngineOptions): UseGameEngineReturn => {
   const { doc } = useGame();
   // Host keeps the deck in memory only — never in shared state
@@ -88,62 +84,25 @@ export const useGameEngine = ({
     return { deck, hands, playerCardCounts, firstCard };
   }, [startingHandSize]);
 
-  /**
-   * Helper: Apply first card effects to determine initial turn and direction.
-   * Modifies hands and card counts in place based on first card effects.
-   */
-  const applyFirstCardEffects = useCallback((
-    firstCard: Card,
-    baseStartingPlayer: number,
-    turnOrder: number[],
-    hands: Record<string, Card[]>,
-    playerCardCounts: Record<number, number>
-  ): { initialTurn: number; initialDirection: 1 | -1; drawnCount: number } => {
-    let drawnCount = 0;
-    let initialTurn = baseStartingPlayer;
-    let initialDirection: 1 | -1 = 1;
-
-    const baseIndex = turnOrder.indexOf(baseStartingPlayer);
-
-    switch (firstCard.symbol as CardSymbol) {
-      case 'skip': {
-        // Skip starting player, advance to next
-        const skipIndex = (baseIndex + 1) % turnOrder.length;
-        initialTurn = turnOrder[skipIndex];
-        break;
-      }
-
-      case 'reverse': {
-        // Reverse direction, start with previous player
-        initialDirection = -1;
-        const reverseIndex = (baseIndex - 1 + turnOrder.length) % turnOrder.length;
-        initialTurn = turnOrder[reverseIndex];
-        break;
-      }
-
-      case 'draw2': {
-        // Starting player draws 2 and is skipped
-        const drawnCards = deckRef.current.splice(0, 2);
-        drawnCount = drawnCards.length;
-        hands[String(baseStartingPlayer)].push(...drawnCards);
-        playerCardCounts[baseStartingPlayer] += drawnCards.length;
-        const draw2Index = (baseIndex + 1) % turnOrder.length;
-        initialTurn = turnOrder[draw2Index];
-        break;
-      }
-
-      case 'wild':
-      case 'wild-draw4':
-        // Wild stays colorless
-        break;
-
-      default:
-        // Number cards, no effect
-        break;
+  const applyFirstCardEffects = useCallback((first: Card, starter: number, order: number[]): void => {
+    if (!doc) return;
+    const state = doc.getMap('gameState');
+    state.set('drawOutcomes', []);
+    state.set('pendingDrawCount', 0);
+    state.set('lastPlayedBy', null);
+    const direction = first.symbol === 'reverse' ? -1 : 1;
+    state.set('direction', direction);
+    if (first.symbol === 'draw2') {
+      if (drawStacking) passPenalty(doc, deckRef.current, starter, 2, forcePlay);
+      else settlePenalty(doc, deckRef.current, starter, 2);
+      return;
     }
-
-    return { initialTurn, initialDirection, drawnCount };
-  }, []);
+    if (first.symbol === 'skip') {
+      recordOutcome(state, { cause: 'skip', initiator: null, recipient: starter, count: 0 });
+    }
+    const advance = first.symbol === 'skip' || first.symbol === 'reverse';
+    state.set('currentTurn', advance ? nextSeat(order, starter, direction) : starter);
+  }, [doc, drawStacking, forcePlay]);
 
   const initializeGame = useCallback(() => {
     if (!doc || !myClientId || players.length < MIN_PLAYERS) return;
@@ -166,30 +125,17 @@ export const useGameEngine = ({
     const { deck, hands, playerCardCounts, firstCard } = prepareDeckAndDeal(lockedPlayers);
     deckRef.current = deck;
 
-    // 4. Apply first card effects
-    const { initialTurn, initialDirection, drawnCount } = applyFirstCardEffects(
-      firstCard,
-      turnOrder[0], // Start with first player in order
-      turnOrder,
-      hands,
-      playerCardCounts
-    );
-
-    // 5. Update Yjs shared state in a single transaction
+    // 4. Publish the deal and opening effects together
     const gameStateMap = doc.getMap('gameState');
     const dealtHandsMap = doc.getMap('dealtHands');
     const actionsMap = doc.getMap('actions');
 
     doc.transact(() => {
       gameStateMap.set('status', 'PLAYING');
-      gameStateMap.set('currentTurn', initialTurn);
-      gameStateMap.set('direction', initialDirection);
       gameStateMap.set('discardPile', [firstCard]);
       gameStateMap.set('playerCardCounts', playerCardCounts);
       gameStateMap.set('turnOrder', turnOrder);
       gameStateMap.set('lockedPlayers', lockedPlayers);
-      resetOutcomes(gameStateMap, firstCard, turnOrder[0], drawnCount);
-      gameStateMap.set('lastPlayedBy', null); // Initial card is revealed, not played
 
       // Initialize multi-round game state
       if (scoreLimit !== null) {
@@ -206,7 +152,7 @@ export const useGameEngine = ({
         dealtHandsMap.set(clientId, hand);
       }
 
-      // Initialize actions map (clear any stale actions)
+      applyFirstCardEffects(firstCard, turnOrder[0], turnOrder);
       actionsMap.clear();
     });
   }, [doc, myClientId, players, scoreLimit, prepareDeckAndDeal, applyFirstCardEffects]);
@@ -234,26 +180,13 @@ export const useGameEngine = ({
     const startingPlayerIndex = currentRound % turnOrder.length;
     const baseStartingPlayer = turnOrder[startingPlayerIndex];
 
-    // 4. Apply first card effects
-    const { initialTurn, initialDirection, drawnCount } = applyFirstCardEffects(
-      firstCard,
-      baseStartingPlayer,
-      turnOrder,
-      hands,
-      playerCardCounts
-    );
-
-    // 5. Update Yjs shared state in a single transaction
+    // 4. Publish the deal and opening effects together
     doc.transact(() => {
       gameStateMap.set('status', 'PLAYING');
-      gameStateMap.set('currentTurn', initialTurn);
-      gameStateMap.set('direction', initialDirection);
       gameStateMap.set('discardPile', [firstCard]);
       gameStateMap.set('playerCardCounts', playerCardCounts);
       gameStateMap.set('currentRound', newRound);
-      resetOutcomes(gameStateMap, firstCard, baseStartingPlayer, drawnCount);
       gameStateMap.set('orphanHands', []); // Clear orphan hands
-      gameStateMap.set('lastPlayedBy', null); // Initial card is revealed, not played
       // turnOrder and lockedPlayers are preserved (not modified)
       // scores are preserved (not modified)
 
@@ -262,7 +195,7 @@ export const useGameEngine = ({
         dealtHandsMap.set(clientId, hand);
       }
 
-      // Clear actions map
+      applyFirstCardEffects(firstCard, baseStartingPlayer, turnOrder);
       actionsMap.clear();
     });
   }, [doc, myClientId, prepareDeckAndDeal, applyFirstCardEffects]);
@@ -275,61 +208,11 @@ export const useGameEngine = ({
     const gameStateMap = doc.getMap('gameState');
     const dealtHandsMap = doc.getMap('dealtHands');
 
-    // Helper: Reshuffle deck from discard pile
-    const reshuffleDeck = (): void => {
-      const discardPile = (gameStateMap.get('discardPile') as Card[]) || [];
-      if (discardPile.length <= 1) return; // Keep top card
-
-      const topCard = discardPile[discardPile.length - 1];
-      const cardsToReshuffle = discardPile.slice(0, -1).map((card) => {
-        // Strip color from wild cards before reshuffling
-        if (isWildCard(card)) {
-          const { color: _color, ...cardWithoutColor } = card;
-          return cardWithoutColor as Card;
-        }
-        return card;
-      });
-      shuffle(cardsToReshuffle);
-      deckRef.current.push(...cardsToReshuffle);
-
-      // Update discard pile to just the top card
-      gameStateMap.set('discardPile', [topCard]);
-    };
-
-    // Helper: Deal cards (with reshuffle if needed)
-    const dealCards = (count: number): Card[] => {
-      const dealt: Card[] = [];
-      for (let i = 0; i < count; i++) {
-        if (deckRef.current.length === 0) {
-          reshuffleDeck();
-          if (deckRef.current.length === 0) break; // Deck exhausted
-        }
-        const card = deckRef.current.shift();
-        if (card) dealt.push(card);
-      }
-      return dealt;
-    };
-
-    // Helper: Compute next turn
-    const computeNextTurn = (turnOrder: number[], currentTurn: number, direction: number, skipCount: number): number => {
-      const currentIndex = turnOrder.indexOf(currentTurn);
-      if (currentIndex === -1) return turnOrder[0];
-
-      let nextIndex = currentIndex;
-      for (let i = 0; i < skipCount; i++) {
-        nextIndex = (nextIndex + direction + turnOrder.length) % turnOrder.length;
-      }
-      return turnOrder[nextIndex];
-    };
-
     // Action observer
     const observer = (event: Y.YMapEvent<unknown>) => {
-      const status = gameStateMap.get('status') as string;
-      if (status !== 'PLAYING') return; // Don't process actions during LOBBY, PAUSED_WAITING_PLAYER, ROUND_ENDED, or ENDED
-
       event.keysChanged.forEach((clientIdStr) => {
         const action = actionsMap.get(clientIdStr) as PlayerAction | null;
-        if (!action) return; // Null means already processed
+        if (action == null) return; // Cleared or deleted entry
 
         const clientId = Number(clientIdStr);
         const currentTurn = gameStateMap.get('currentTurn') as number;
@@ -339,12 +222,13 @@ export const useGameEngine = ({
         const playerCardCounts = (gameStateMap.get('playerCardCounts') as Record<number, number>) || {};
 
         // Validation: Turn check
-        if (clientId !== currentTurn) {
+        if (gameStateMap.get('status') !== 'PLAYING' || clientId !== currentTurn) {
           actionsMap.set(clientIdStr, null);
           return;
         }
 
         const playerHand = (dealtHandsMap.get(clientIdStr) as Card[]) || [];
+        const pending = drawStacking ? (gameStateMap.get('pendingDrawCount') as number) || 0 : 0;
 
         if (action.type === 'PLAY_CARD') {
           // Validation: Card ownership
@@ -356,13 +240,13 @@ export const useGameEngine = ({
 
           // Validation: Playability
           const topDiscard = discardPile[discardPile.length - 1];
-          if (!isCardPlayable(card, topDiscard)) {
+          if (!isCardPlayable(card, topDiscard, pending)) {
             actionsMap.set(clientIdStr, null);
             return;
           }
 
           // Validation: Wild card needs chosenColor
-          if (isWildCard(card) && !action.chosenColor) {
+          if (isWildCard(card) && (!action.chosenColor || !CARD_COLORS.includes(action.chosenColor))) {
             actionsMap.set(clientIdStr, null);
             return;
           }
@@ -387,11 +271,16 @@ export const useGameEngine = ({
             gameStateMap.set('discardPile', newDiscardPile);
 
             // Update card count
-            const newCounts = { ...playerCardCounts };
-            newCounts[clientId] = newHand.length;
+            gameStateMap.set('playerCardCounts', { ...playerCardCounts, [clientId]: newHand.length });
+            actionsMap.set(clientIdStr, null);
+            const recipient = nextSeat(turnOrder, currentTurn, direction);
+            const cause = playedCard.symbol;
+            const penalty = cause === 'draw2' ? 2 : cause === 'wild-draw4' ? 4 : 0;
             // Check for win
             if (newHand.length === 0) {
-              gameStateMap.set('playerCardCounts', newCounts);
+              if (drawStacking && penalty) {
+                settlePenalty(doc, deckRef.current, recipient, pending + penalty, true);
+              }
               if (scoreLimit === null) {
                 // Single-round game: end immediately
                 gameStateMap.set('status', 'ENDED');
@@ -417,74 +306,46 @@ export const useGameEngine = ({
                 // Update winner's cumulative score
                 const scores = (gameStateMap.get('scores') as Record<number, number>) || {};
                 const newScore = (scores[clientId] || 0) + roundPoints;
-                scores[clientId] = newScore;
-                gameStateMap.set('scores', { ...scores });
+                gameStateMap.set('scores', { ...scores, [clientId]: newScore });
                 gameStateMap.set('lastRoundPoints', roundPoints);
 
                 // Check if score limit reached
                 if (newScore >= scoreLimit) {
                   gameStateMap.set('status', 'ENDED');
                   gameStateMap.set('winner', clientId);
-                gameStateMap.set('endType', 'WIN');
+                  gameStateMap.set('endType', 'WIN');
                 } else {
                   gameStateMap.set('status', 'ROUND_ENDED');
                   gameStateMap.set('winner', clientId);
                 }
               }
 
-              actionsMap.set(clientIdStr, null);
               return; // Don't advance turn
             }
 
             // Apply card effects and advance turn
-            let skipCount = 1;
-            let newDirection = direction;
-
-            switch (playedCard.symbol) {
-              case 'reverse':
-                newDirection = direction * -1;
-                gameStateMap.set('direction', newDirection);
-                // Two-player special case: Reverse acts as Skip
-                if (turnOrder.length === 2) {
-                  skipCount = 2;
-                } else {
-                  skipCount = 1;
-                }
-                break;
-
-              case 'skip':
-              case 'draw2':
-              case 'wild-draw4': {
-                const cause = playedCard.symbol;
-                const recipient = computeNextTurn(turnOrder, currentTurn, direction, 1);
-                const drawn = dealCards({ skip: 0, draw2: 2, 'wild-draw4': 4 }[cause]);
-                if (drawn.length) {
-                  const hand = (dealtHandsMap.get(String(recipient)) as Card[]) || [];
-                  dealtHandsMap.set(String(recipient), [...hand, ...drawn]);
-                  newCounts[recipient] = hand.length + drawn.length;
-                }
-                recordOutcome(gameStateMap, { cause, recipient, initiator: clientId, count: drawn.length });
-                skipCount = 2;
-                break;
-              }
-
-              default:
-                skipCount = 1;
+            if (penalty) {
+              const total = pending + penalty;
+              if (drawStacking) passPenalty(doc, deckRef.current, recipient, total, forcePlay);
+              else settlePenalty(doc, deckRef.current, recipient, total);
+              return;
             }
-
-            // Advance turn
-            gameStateMap.set('playerCardCounts', newCounts);
-            const nextTurn = computeNextTurn(turnOrder, currentTurn, newDirection, skipCount);
-            gameStateMap.set('currentTurn', nextTurn);
-
-            // Clear action
-            actionsMap.set(clientIdStr, null);
+            if (cause === 'skip') {
+              recordOutcome(gameStateMap, { cause, recipient, initiator: clientId, count: 0 });
+              gameStateMap.set('currentTurn', nextSeat(turnOrder, recipient, direction));
+            } else if (cause === 'reverse') {
+              gameStateMap.set('direction', -direction);
+              // In two-player games Reverse acts as Skip.
+              gameStateMap.set('currentTurn', turnOrder.length === 2 ? currentTurn : nextSeat(turnOrder, currentTurn, -direction));
+            } else {
+              gameStateMap.set('currentTurn', recipient);
+            }
           });
         } else if (action.type === 'DRAW_CARD') {
           // Force Play rule: reject draw if player has a playable card
           if (forcePlay) {
             const topDiscard = discardPile[discardPile.length - 1] ?? null;
-            if (hasPlayableCard(playerHand, topDiscard)) {
+            if (hasPlayableCard(playerHand, topDiscard, pending)) {
               actionsMap.set(clientIdStr, null);
               return;
             }
@@ -492,7 +353,12 @@ export const useGameEngine = ({
 
           // Execute DRAW_CARD
           doc.transact(() => {
-            const drawnCards = dealCards(1);
+            if (pending > 0) {
+              settlePenalty(doc, deckRef.current, clientId, pending);
+              actionsMap.set(clientIdStr, null);
+              return;
+            }
+            const drawnCards = dealCards(gameStateMap, deckRef.current, 1);
             if (drawnCards.length) {
               recordOutcome(gameStateMap, { cause: 'draw', recipient: clientId, initiator: clientId, count: drawnCards.length });
             }
@@ -505,19 +371,22 @@ export const useGameEngine = ({
             gameStateMap.set('playerCardCounts', newCounts);
 
             // Advance turn
-            const nextTurn = computeNextTurn(turnOrder, currentTurn, direction, 1);
+            const nextTurn = nextSeat(turnOrder, currentTurn, direction);
             gameStateMap.set('currentTurn', nextTurn);
 
             // Clear action
             actionsMap.set(clientIdStr, null);
           });
+        } else {
+          // Peers can send action types outside the local PlayerAction union.
+          actionsMap.set(clientIdStr, null);
         }
       });
     };
 
     actionsMap.observe(observer);
     return () => actionsMap.unobserve(observer);
-  }, [doc, myClientId, isHost, scoreLimit, forcePlay]);
+  }, [doc, myClientId, isHost, scoreLimit, forcePlay, drawStacking]);
 
   return { initializeGame, initializeRound, deckRef };
 };

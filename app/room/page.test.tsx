@@ -113,6 +113,7 @@ describe('room page', () => {
     render(roomPage());
 
     expect(screen.getByText(/join the game/i)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Basic settings' })).toBeNull();
     expect(screen.queryByText(/host disconnected/i)).not.toBeInTheDocument();
   });
 
@@ -127,6 +128,7 @@ describe('room page', () => {
     gameStateOverrides.mockReturnValue(round);
     const view = render(roomPage());
     const indicator = screen.getByText('PLAY DIRECTION');
+    expect(screen.getByRole('group', { name: 'Basic settings' })).toHaveTextContent('Single Round');
     expect(indicator).toHaveTextContent('PLAY DIRECTION: counterclockwise');
 
     const reversed = { ...round, direction: 1, discardPile: [{ id: 'rev', symbol: 'reverse', color: 'red' }] };

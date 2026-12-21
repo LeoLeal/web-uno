@@ -8,10 +8,13 @@
 import { useEffect, useCallback, useRef } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
 import { Card } from '@/lib/game/cards';
+import { nextSeat, passPenalty } from '@/lib/game/penalties';
 import { GameStatus, LockedPlayer, OrphanHand } from '@/hooks/useGameState';
 import { MIN_PLAYERS, EndType } from '@/lib/game/constants';
 
 interface UseSessionResilienceOptions {
+  drawStacking?: boolean;
+  forcePlay?: boolean;
   /** Current game status */
   status: GameStatus;
   /** Locked players list */
@@ -81,6 +84,8 @@ export const useSessionResilience = ({
   playerCardCounts,
   activePlayers,
   deckRef,
+  drawStacking = false,
+  forcePlay = false,
   isHost,
 }: UseSessionResilienceOptions): UseSessionResilienceReturn => {
   const { doc } = useGame();
@@ -88,6 +93,18 @@ export const useSessionResilience = ({
   const pendingDisconnectsRef = useRef<Set<number>>(new Set());
   const activePlayersRef = useRef(activePlayers);
   const gracePeriodTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const resume = useCallback(() => {
+    if (!doc) return;
+    const state = doc.getMap('gameState');
+    const previous = (state.get('statusBeforePause') as GameStatus | null) ?? 'PLAYING';
+    state.set('status', previous);
+    state.set('statusBeforePause', null);
+    const pending = state.get('pendingDrawCount') as number;
+    if (previous === 'PLAYING' && drawStacking && forcePlay && pending > 0) {
+      passPenalty(doc, deckRef.current, state.get('currentTurn') as number, pending, forcePlay);
+    }
+  }, [doc, deckRef, drawStacking, forcePlay]);
 
   // Sync activePlayersRef with latest activePlayers
   useEffect(() => {
@@ -326,14 +343,9 @@ export const useSessionResilience = ({
       }
 
       // If all orphans resolved, resume game
-      if (updatedOrphans.length === 0) {
-        const statusBefore = gameStateMap.get('statusBeforePause') as GameStatus | null;
-        gameStateMap.set('status', statusBefore || 'PLAYING');
-        gameStateMap.set('statusBeforePause', null);
-        console.log('All orphan hands assigned - resuming game to status:', statusBefore || 'PLAYING');
-      }
+      if (updatedOrphans.length === 0) resume();
     });
-  }, [doc, status, orphanHands, lockedPlayers, activePlayers, currentTurn, turnOrder, playerCardCounts, isHost]);
+  }, [doc, status, orphanHands, lockedPlayers, activePlayers, currentTurn, turnOrder, playerCardCounts, isHost, resume]);
 
   // Continue without a specific player (host action)
   const continueWithout = useCallback((orphanClientId: number) => {
@@ -372,7 +384,10 @@ export const useSessionResilience = ({
       // If removed player was current turn, advance turn
       if (currentTurn === orphanClientId && updatedTurnOrder.length > 0) {
         // Find next player in turn order
-        const nextTurn = updatedTurnOrder[0];
+        const pending = gameStateMap.get('pendingDrawCount') as number;
+        const nextTurn = drawStacking && pending > 0
+          ? nextSeat(turnOrder, currentTurn, (gameStateMap.get('direction') as number) || 1)
+          : updatedTurnOrder[0];
         gameStateMap.set('currentTurn', nextTurn);
         console.log('Turn advanced to:', nextTurn);
       }
@@ -380,18 +395,16 @@ export const useSessionResilience = ({
       // Check if removal results in insufficient players
       if (updatedLockedPlayers.length < MIN_PLAYERS) {
         gameStateMap.set('status', 'ENDED');
+        gameStateMap.set('pendingDrawCount', 0);
         gameStateMap.set('winner', null);
         gameStateMap.set('endType', 'INSUFFICIENT_PLAYERS' as EndType);
         console.log('Game ended: insufficient players after removal');
       } else if (updatedOrphans.length === 0) {
         // All orphans resolved, resume game
-        const statusBefore = gameStateMap.get('statusBeforePause') as GameStatus | null;
-        gameStateMap.set('status', statusBefore || 'PLAYING');
-        gameStateMap.set('statusBeforePause', null);
-        console.log('All orphans removed - resuming game to status:', statusBefore || 'PLAYING');
+        resume();
       }
     });
-  }, [doc, orphanHands, turnOrder, currentTurn, playerCardCounts, lockedPlayers, deckRef, isHost]);
+  }, [doc, orphanHands, turnOrder, currentTurn, playerCardCounts, lockedPlayers, deckRef, isHost, drawStacking, resume]);
 
   return { continueWithout };
 };

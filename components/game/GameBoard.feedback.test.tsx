@@ -6,7 +6,7 @@ import { Drawer } from '@/components/ui/Drawer';
 import { ChatInput } from '@/components/game/ChatInput';
 import { useState } from 'react';
 import type { DrawOutcome } from '@/lib/game/drawOutcomes';
-import type { Card } from '@/lib/game/cards';
+import { type Card, isCardPlayable } from '@/lib/game/cards';
 
 const penalty: DrawOutcome = { id: 'p', initiator: 1, recipient: 2, cause: 'draw2', count: 2 };
 const hand: Card[] = [
@@ -33,6 +33,65 @@ describe('game board feedback', () => {
   });
 
   const hidden = () => document.querySelectorAll('.invisible');
+
+  it.each([6, 32])('finishes all %i arrivals and releases the hand before expiry', count => {
+    const cards = Array.from({ length: count + 1 }, (_, i) => ({ ...hand[0], id: String(i) }));
+    const feedback = [{ ...penalty, count }];
+    const view = render(<GameBoard {...props} hand={cards} feedback={feedback} />);
+    expect(hidden()).toHaveLength(count);
+    const flights = () => screen.getAllByAltText('Card back').filter(back => !view.container.contains(back));
+    expect(flights()).toHaveLength(count);
+    act(() => vi.advanceTimersByTime(1999));
+    expect(hidden()).toHaveLength(0);
+    expect(flights()).toHaveLength(0);
+    view.unmount();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    render(<GameBoard {...props} hand={cards} feedback={feedback} />);
+    expect(screen.getByText(`+${count}`)).toBeVisible();
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('updates the public amount, accepts once and blocks forced and off-turn draws', () => {
+    const onDrawCard = vi.fn();
+    const board = { ...props, onDrawCard, feedback: [], currentTurn: 2 };
+    const view = render(<GameBoard {...board} pendingDrawCount={2} />);
+    const deck = screen.getByRole('button', { name: 'Draw pile: 2 cards pending' });
+    expect(deck).toHaveTextContent('+2');
+    view.rerender(<GameBoard {...board} pendingDrawCount={6} />);
+    expect(deck).toHaveAccessibleName('Draw pile: 6 cards pending');
+    fireEvent.click(screen.getByText('+6'));
+    view.rerender(<GameBoard {...board} pendingDrawCount={6} canDraw={false} />);
+    fireEvent.click(deck);
+    view.rerender(<GameBoard {...board} pendingDrawCount={6} currentTurn={1} />);
+    fireEvent.click(deck);
+    expect(onDrawCard).toHaveBeenCalledTimes(1);
+    view.rerender(<GameBoard {...board} />);
+    expect(deck).toHaveAccessibleName('Draw pile');
+    expect(screen.queryByText('+6')).toBeNull();
+  });
+
+  it('dims illegal replies and lets the player cancel or choose a Wild +4 color', () => {
+    const onPlayCard = vi.fn();
+    const top: Card = { id: 'top', symbol: 'wild-draw4', color: 'red' };
+    render(<GameBoard {...props} feedback={[]} currentTurn={2} pendingDrawCount={4}
+      hand={[...hand, { id: 'four', symbol: 'wild-draw4' }]} discardPile={[top]}
+      canPlayCard={card => isCardPlayable(card, top, 4)} onPlayCard={onPlayCard} />);
+    const invalid = screen.getByRole('button', { name: 'red 1 card' });
+    expect(invalid).toBeDisabled();
+    expect(invalid).toHaveClass('brightness-50');
+    fireEvent.click(invalid);
+    const dialog = screen.getByRole('dialog', { hidden: true }) as HTMLDialogElement;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const four = screen.getByRole('button', { name: 'Wild +4' });
+    fireEvent.click(four);
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onPlayCard).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /4 cards pending/ })).toHaveTextContent('+4');
+    fireEvent.click(four);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Blue' }));
+    expect(onPlayCard.mock.calls).toEqual([['four', 'blue']]);
+  });
 
   it('places play direction after opponents and before both piles', () => {
     render(<GameBoard {...props} feedback={[]} />);

@@ -10,6 +10,7 @@ import { Card } from '@/lib/game/cards';
 import { GameStatus } from '@/hooks/useGameState';
 
 interface UseGameAudioFeedbackProps {
+  drawStacking?: boolean;
   status: GameStatus;
   myClientId: number | null;
   currentTurn: number | null;
@@ -19,6 +20,7 @@ interface UseGameAudioFeedbackProps {
 }
 
 export const useGameAudioFeedback = ({
+  drawStacking = false,
   status,
   myClientId,
   currentTurn,
@@ -61,6 +63,7 @@ export const useGameAudioFeedback = ({
 
     if (
       status === 'PLAYING' &&
+      !drawStacking &&
       !isMuted &&
       didDrawActionOccur(previousCountsRef.current, playerCardCounts, previousTopCardId, nextTopCardId)
     ) {
@@ -69,5 +72,5 @@ export const useGameAudioFeedback = ({
 
     previousTopCardIdRef.current = nextTopCardId;
     previousCountsRef.current = playerCardCounts;
-  }, [status, discardPile, playerCardCounts, isMuted, topCard]);
+  }, [status, discardPile, playerCardCounts, isMuted, topCard, drawStacking]);
 };

@@ -54,7 +54,7 @@ export const SETTING_DESCRIPTIONS: Record<keyof GameSettings, string> = {
   scoreLimit:
     'Single Round ends when a player empties their hand. Numeric values end at that score. ∞ keeps rounds and cumulative scoring with no automatic end.',
   drawStacking:
-    'Stack +2 and +4 cards instead of drawing. The next player who can\'t stack must draw all accumulated cards.',
+    "Equal-or-higher stacking: play a +2 or +4 on a +2, and only a +4 on a +4. Each card adds to the penalty passed to the next player. With Force Play enabled, you must stack if you can and automatically draw the total if you can't.",
   jumpIn:
     'Play an identical card (same color AND number) out of turn, even when it\'s not your turn.',
   zeroSwap: 'When a 0 is played, all players pass their hands in the direction of play.',
@@ -92,6 +92,7 @@ export const BOOLEAN_SETTING_LABELS: Record<BooleanSettingKey, string> = {
  * Add a key here when its engine-side implementation is complete.
  */
 export const IMPLEMENTED_RULES: ReadonlySet<BooleanSettingKey> = new Set<BooleanSettingKey>([
+  'drawStacking',
   'forcePlay',
 ]);
 

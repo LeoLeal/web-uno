@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 
-type Breakpoint = 'mobile' | 'desktop';
+type Breakpoint = 'mobile' | 'desktop' | 'short-mobile' | 'short-desktop';
 
 /**
- * Returns the current breakpoint based on viewport width.
- * Mobile: < 768px
- * Desktop: >= 768px
+ * Allow room for the fixed hand and desktop chat on short screens.
  */
 export const useBreakpoint = (): Breakpoint => {
   const [breakpoint, setBreakpoint] = useState<Breakpoint>('mobile');
@@ -13,7 +11,11 @@ export const useBreakpoint = (): Breakpoint => {
   useEffect(() => {
     // Listener for resize events
     const handleResize = () => {
-      setBreakpoint(window.innerWidth >= 768 ? 'desktop' : 'mobile');
+      if (window.innerWidth >= 768) {
+        setBreakpoint(window.innerHeight < 800 ? 'short-desktop' : 'desktop');
+      } else {
+        setBreakpoint(window.innerHeight < 620 ? 'short-mobile' : 'mobile');
+      }
     };
 
     // Set initial value

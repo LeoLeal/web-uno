@@ -3,13 +3,13 @@
 
 /* Desktop gameplay also needs space for the room header and chat field. */
 @custom-variant compact-board {
-  @media (width < 48rem) and (height < 47rem), (width >= 48rem) and (height < 55rem) {
+  @media (width < 48rem) and (height < 47rem), (width >= 48rem) and (height < 59rem) {
     @slot;
   }
 }
 
 @custom-variant shallow-board {
-  @media (width >= 48rem) and (height < 45rem) {
+  @media (width >= 48rem) and (height < 48rem) {
     @slot;
   }
 }
@@ -63,6 +63,11 @@ button:not(:disabled),
 button:disabled,
 [role="button"][aria-disabled="true"] {
   cursor: not-allowed !important;
+}
+
+[role="button"][aria-disabled="true"].cursor-default,
+button:disabled.cursor-default {
+  cursor: default !important;
 }
 
 body {

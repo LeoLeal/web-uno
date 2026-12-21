@@ -11,6 +11,7 @@ import { useGameState } from '@/hooks/useGameState';
 interface UseGamePlayOptions {
   /** Whether the Force Play house rule is enabled */
   forcePlay?: boolean;
+  drawStacking?: boolean;
   /** Current player's hand (needed for Force Play canDraw check) */
   hand?: Card[];
 }
@@ -28,6 +29,7 @@ interface UseGamePlayReturn {
   topDiscard: Card | null;
   /** Whether the current player is allowed to draw a card */
   canDraw: boolean;
+  pendingDrawCount: number;
 }
 
 export const useGamePlay = (
@@ -36,7 +38,8 @@ export const useGamePlay = (
 ): UseGamePlayReturn => {
   const { forcePlay = false, hand = [] } = options;
   const { doc } = useGame();
-  const { currentTurn, discardPile, status } = useGameState();
+  const { currentTurn, discardPile, status, pendingDrawCount: total = 0 } = useGameState();
+  const pendingDrawCount = options.drawStacking && total > 0 ? total : 0;
 
   // Derive active color from top discard card
   const topDiscard = useMemo(() => {
@@ -66,15 +69,15 @@ export const useGamePlay = (
 
   // Local pre-validation for card playability (using shared utility)
   const canPlayCard = useCallback(
-    (card: Card): boolean => isCardPlayable(card, topDiscard),
-    [topDiscard]
+    (card: Card): boolean => isCardPlayable(card, topDiscard, pendingDrawCount),
+    [topDiscard, pendingDrawCount]
   );
 
   // Force Play: disable draw when player has a playable card
   const canDraw = useMemo(() => {
     if (!forcePlay) return true;
-    return !hasPlayableCard(hand, topDiscard);
-  }, [forcePlay, hand, topDiscard]);
+    return !hasPlayableCard(hand, topDiscard, pendingDrawCount);
+  }, [forcePlay, hand, topDiscard, pendingDrawCount]);
 
   return {
     submitAction,
@@ -83,5 +86,6 @@ export const useGamePlay = (
     activeColor,
     topDiscard,
     canDraw,
+    pendingDrawCount,
   };
 };

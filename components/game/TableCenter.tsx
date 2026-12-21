@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 
 interface TableCenterProps {
+  pendingDrawCount?: number;
   deckRef?: React.Ref<HTMLDivElement>;
   discardPile: Card[];
   className?: string;
@@ -22,16 +23,13 @@ interface TableCenterProps {
   myClientId?: number | null;
 }
 
-// Mobile: 80x120, Desktop: ~130x195 (~60% larger = ~20% less than 2x)
-const MOBILE_WIDTH = 80;
-const MOBILE_HEIGHT = 120;
-const DESKTOP_WIDTH = 130;
-const DESKTOP_HEIGHT = 195;
+const pileWidths = { mobile: 80, desktop: 130, 'short-mobile': 52, 'short-desktop': 110 };
 
 /**
  * Center table area containing the deck pile and discard pile side by side.
  */
 export const TableCenter = ({ 
+  pendingDrawCount,
   deckRef,
   discardPile, 
   className, 
@@ -42,9 +40,8 @@ export const TableCenter = ({
   myClientId = null,
 }: TableCenterProps) => {
   const breakpoint = useBreakpoint();
-  const isDesktop = breakpoint === 'desktop';
-  const cardWidth = isDesktop ? DESKTOP_WIDTH : MOBILE_WIDTH;
-  const cardHeight = isDesktop ? DESKTOP_HEIGHT : MOBILE_HEIGHT;
+  const cardWidth = pileWidths[breakpoint];
+  const cardHeight = cardWidth * 1.5;
 
   return (
     <div
@@ -54,8 +51,9 @@ export const TableCenter = ({
       )}
     >
       {/* Deck pile */}
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-4 md:gap-5">
         <DeckPile
+          pendingDrawCount={pendingDrawCount}
           deckRef={deckRef}
           cardWidth={cardWidth}
           cardHeight={cardHeight}
@@ -67,7 +65,7 @@ export const TableCenter = ({
       </div>
 
       {/* Discard pile */}
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-4 md:gap-5">
         <DiscardPile 
           cards={discardPile} 
           cardWidth={cardWidth} 
