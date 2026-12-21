@@ -2,11 +2,14 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { useRoom } from './useRoom';
+import { useGameEngine } from '@/hooks/useGameEngine';
 import { useGameState } from '@/hooks/useGameState';
 import { useDrawFeedback } from '@/hooks/useDrawFeedback';
+import { useSwapReactions } from '@/hooks/useSwapReactions';
 import { useChatNetwork } from '@/hooks/useChatNetwork';
 import { readOutcomes, recordOutcome } from '@/lib/game/drawOutcomes';
 import { observeDrawRecovery } from '@/lib/game/drawRecovery';
+import { readSwapOutcomes, recordSwapOutcome } from '@/lib/game/swapOutcomes';
 
 const chat = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -150,14 +153,18 @@ describe('live feedback during WebRTC reconnection', () => {
 
   const mount = () => {
     const view = renderHook(() => {
-      const { isSynced, restoredOutcomes, myClientId, players } = useRoom('test-room');
-      const { status, drawOutcomes } = useGameState();
+      const { isSynced, restoredOutcomes, restoredSwaps, myClientId, players } = useRoom('test-room');
+      const { status, drawOutcomes, swapOutcomes } = useGameState();
       // These are joined players; WebRTC recovery leaves their chat socket open.
       const { sendMessage } = useChatNetwork('test-room', myClientId, true, players);
       const feedback = useDrawFeedback({
         roomId: 'test-room', status, history: drawOutcomes, restoredOutcomes, synced: isSynced, myClientId, sendMessage,
       });
-      return { isSynced, feedback };
+      useSwapReactions({
+        roomId: 'test-room', status, history: swapOutcomes, restoredSwaps, synced: isSynced,
+        myClientId, sendMessage, sevenSwap: true,
+      });
+      return { isSynced, feedback, restoredSwaps, swapOutcomes };
     });
     act(() => {
       sync();
@@ -339,7 +346,7 @@ describe('live feedback during WebRTC reconnection', () => {
       send(host, other);
       send(other, mockDoc);
     });
-    expect(restored).toHaveBeenCalledWith(readOutcomes(state));
+    expect(restored).toHaveBeenCalledWith(readOutcomes(state), []);
     expect(result.current.isSynced).toBe(true);
     expect(result.current.feedback).toEqual([]);
     expect(chat.sendMessage).not.toHaveBeenCalled();
@@ -387,6 +394,60 @@ describe('live feedback during WebRTC reconnection', () => {
     expect(result.current.feedback).toEqual([]);
   });
 
+  it.each([true, false])('recovers draws and swaps independently with a batched live swap (missed swap: %s)', missed => {
+    const { result } = mount();
+    act(() => lastProvider!.emit('peers', { added: [], removed: ['host'], webrtcPeers: [], bcPeers: [] }));
+    if (missed) recordSwapOutcome(state, 42, 100);
+    penalty();
+    send(mockDoc, host);
+    recordSwapOutcome(state, 100, 42);
+    penalty();
+    act(() => send(host, mockDoc));
+    expect(result.current.isSynced).toBe(true);
+    expect(result.current.feedback).toEqual(readOutcomes(state).slice(-1));
+    expect(result.current.restoredSwaps).toEqual(readSwapOutcomes(state).slice(0, -1));
+    expect(result.current.swapOutcomes).toEqual(readSwapOutcomes(state));
+    act(sync);
+    expect(chat.sendMessage.mock.calls).toEqual([['😭'], ['🔄']]);
+  });
+
+  it('reacts only to the live swap when resume and recovery arrive together', () => {
+    const { result } = mount();
+    act(() => {
+      state.set('status', 'PAUSED_WAITING_PLAYER');
+      sync();
+    });
+    act(() => lastProvider!.emit('peers', { added: [], removed: ['host'], webrtcPeers: [], bcPeers: [] }));
+    state.set('status', 'PLAYING');
+    recordSwapOutcome(state, 42, 100);
+    send(mockDoc, host);
+    recordSwapOutcome(state, 42, 100);
+    act(() => send(host, mockDoc));
+
+    expect(result.current.isSynced).toBe(true);
+    expect(result.current.restoredSwaps).toEqual(readSwapOutcomes(state).slice(0, 1));
+    expect(result.current.swapOutcomes).toHaveLength(2);
+    expect(chat.sendMessage).toHaveBeenCalledExactlyOnceWith('🔄');
+    act(sync);
+    expect(chat.sendMessage).toHaveBeenCalledOnce();
+  });
+
+  it('baselines all swaps for a legacy confirmation missing the swap marker', () => {
+    hostRecovery?.destroy();
+    hostRecovery = undefined;
+    const { result } = mount();
+    act(() => lastProvider!.emit('peers', { added: [], removed: ['host'], webrtcPeers: [], bcPeers: [] }));
+    send(mockDoc, host);
+    recordSwapOutcome(state, 42, 100);
+    host.getMap('drawSyncConfirmations').set('100', {
+      hostId: 42, requestId: host.getMap('drawSyncRequests').get('100'), lastOutcomeId: null,
+    });
+    act(() => send(host, mockDoc));
+    expect(result.current.isSynced).toBe(true);
+    expect(result.current.restoredSwaps).toEqual(readSwapOutcomes(state));
+    expect(chat.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('preserves a live penalty delivered in the same Yjs update as the host confirmation', () => {
     const { result } = mount();
     act(() => lastProvider!.emit('peers', { added: [], removed: ['host'], webrtcPeers: [], bcPeers: [] }));
@@ -422,6 +483,47 @@ describe('useRoom host bootstrap behavior', () => {
     mockDoc.getMap('gameState').clear();
     sessionStorage.clear();
     lastProvider = null;
+  });
+
+  it('checks live swap target presence before React renders a roster change', () => {
+    const state = mockDoc.getMap('gameState');
+    const hands = mockDoc.getMap('dealtHands');
+    const actions = mockDoc.getMap('actions');
+    state.set('hostId', 100);
+    state.set('status', 'PLAYING');
+    state.set('currentTurn', 100);
+    state.set('turnOrder', [100, 42]);
+    state.set('lockedPlayers', [{ clientId: 100, name: 'Me' }, { clientId: 42, name: 'Guest' }]);
+    state.set('discardPile', [{ id: 'top', symbol: '5', color: 'red' }]);
+    state.set('playerCardCounts', { 100: 2, 42: 1 });
+    hands.set('100', [{ id: 'seven', symbol: '7', color: 'red' }, { id: 'two', symbol: '2', color: 'blue' }]);
+    hands.set('42', [{ id: 'three', symbol: '3', color: 'yellow' }]);
+    const { result } = renderHook(() => {
+      const { players, myClientId, amIHost, isPlayerConnected } = useRoom('test-room');
+      useGameEngine({
+        players, myClientId, isHost: amIHost, isPlayerConnected, startingHandSize: 2, scoreLimit: null, sevenSwap: true,
+      });
+      return players;
+    });
+    const { awareness } = lastProvider!;
+    const guest = { user: { name: 'Guest' } };
+    const play = { type: 'PLAY_CARD', cardId: 'seven', swapTargetId: 42 };
+    act(() => awareness.setPeerState(42, guest));
+    expect(result.current).toHaveLength(2);
+    const before = [state.toJSON(), hands.toJSON()];
+    act(() => {
+      awareness.setPeerState(42, null);
+      actions.set('100', play);
+    });
+    expect(result.current).toHaveLength(1);
+    expect(actions.get('100')).toBeNull();
+    expect([state.toJSON(), hands.toJSON()]).toEqual(before);
+
+    act(() => {
+      awareness.setPeerState(42, guest);
+      actions.set('100', play);
+    });
+    expect(readSwapOutcomes(state)).toMatchObject([{ initiator: 100, target: 42 }]);
   });
 
   it('keeps host connection unresolved when host identity is unknown', async () => {

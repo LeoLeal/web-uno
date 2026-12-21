@@ -37,7 +37,7 @@ export const useGameSettings = () => {
           (settingsMap.get('drawStacking') as boolean) ?? DEFAULT_SETTINGS.drawStacking,
         jumpIn: (settingsMap.get('jumpIn') as boolean) ?? DEFAULT_SETTINGS.jumpIn,
         zeroSwap: (settingsMap.get('zeroSwap') as boolean) ?? DEFAULT_SETTINGS.zeroSwap,
-        sevenSwap: (settingsMap.get('sevenSwap') as boolean) ?? DEFAULT_SETTINGS.sevenSwap,
+        sevenSwap: settingsMap.get('sevenSwap') === true,
         forcePlay: (settingsMap.get('forcePlay') as boolean) ?? DEFAULT_SETTINGS.forcePlay,
         multipleCardPlay:
           (settingsMap.get('multipleCardPlay') as boolean) ?? DEFAULT_SETTINGS.multipleCardPlay,

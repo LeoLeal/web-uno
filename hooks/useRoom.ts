@@ -3,6 +3,7 @@ import { WebrtcProvider } from 'y-webrtc';
 import { useGame } from '@/components/providers/GameProvider';
 import { MAX_PLAYERS } from '@/lib/game/constants';
 import type { DrawOutcome } from '@/lib/game/drawOutcomes';
+import type { SwapOutcome } from '@/lib/game/swapOutcomes';
 import { observeDrawRecovery } from '@/lib/game/drawRecovery';
 import { observeHostReachability } from '@/lib/game/hostReachability';
 import { getSignalingUrl } from '@/lib/config/signaling';
@@ -30,6 +31,7 @@ export const useRoom = (roomId: string) => {
   const [provider, setProvider] = useState<WebrtcProvider | null>(null);
   const [isSynced, setIsSynced] = useState(false);
   const [restoredOutcomes, setRestoredOutcomes] = useState<DrawOutcome[]>();
+  const [restoredSwaps, setRestoredSwaps] = useState<SwapOutcome[]>();
   const [players, setPlayers] = useState<Player[]>([]);
   const [myClientId, setMyClientId] = useState<number | null>(null);
   const [hostId, setHostId] = useState<number | null | undefined>(undefined);
@@ -54,6 +56,10 @@ export const useRoom = (roomId: string) => {
       }
     }
   }, [roomId]);
+
+  // A queued play can arrive before React commits the latest awareness change.
+  const isPlayerConnected = useCallback((clientId: number): boolean =>
+    Boolean(provider?.awareness.getStates().get(clientId)?.user), [provider]);
 
   // Function to update local player state
   const updateMyState = useCallback((state: Partial<Omit<Player, 'clientId'>>) => {
@@ -341,8 +347,9 @@ export const useRoom = (roomId: string) => {
     // Track if we've seen any other peers connect
     // This is the reliable signal that we're NOT the first peer
     let hasSeenOtherPeers = false;
-    const recovery = observeDrawRecovery(doc, myId, baseline => {
+    const recovery = observeDrawRecovery(doc, myId, (baseline, swaps) => {
       setRestoredOutcomes(baseline);
+      setRestoredSwaps(swaps);
       setIsSynced(true);
     });
 
@@ -461,6 +468,8 @@ export const useRoom = (roomId: string) => {
     provider, 
     isSynced, 
     restoredOutcomes,
+    restoredSwaps,
+    isPlayerConnected,
     players, 
     myClientId,
     hostId,

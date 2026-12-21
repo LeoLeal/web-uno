@@ -4,7 +4,9 @@ import { useRef, useState } from 'react';
 import { DrawTrail } from '@/components/game/DrawTrail';
 import { BoardSettings } from '@/components/game/BoardSettings';
 import { DEFAULT_SETTINGS, type GameSettings } from '@/lib/game/settings';
-import { Card, CardColor, isWildCard } from '@/lib/game/cards';
+import { Card, CardColor, isWildCard, requiresSwapTarget } from '@/lib/game/cards';
+import { SwapTargetModal } from '@/components/game/SwapTargetModal';
+import { getSwapChoices } from '@/components/game/swapChoices';
 import { Player } from '@/hooks/useRoom';
 import { OrphanHand } from '@/hooks/useGameState';
 import { OpponentRow } from './OpponentRow';
@@ -49,8 +51,7 @@ interface GameBoardProps {
   isMuted?: boolean;
   /** Client ID of the player who last played a card */
   lastPlayedBy?: number | null;
-  /** Handler for playing a card (with optional color for wilds) */
-  onPlayCard?: (cardId: string, chosenColor?: CardColor) => void;
+  onPlayCard?: (cardId: string, chosenColor?: CardColor, swapTargetId?: number) => void;
   /** Handler for drawing a card */
   onDrawCard?: () => void;
   /** Whether drawing is allowed (Force Play rule) */
@@ -94,6 +95,7 @@ export const GameBoard = ({
   className,
 }: GameBoardProps) => {
   const [selectedWildCard, setSelectedWildCard] = useState<Card | null>(null);
+  const [selection, setSelection] = useState<{ cardId: string; targets: number[] } | null>(null);
   const deckRef = useRef<HTMLDivElement>(null);
   const handRef = useRef<HTMLDivElement>(null);
   const avatars = useRef(new Map<number, HTMLDivElement>());
@@ -122,6 +124,21 @@ export const GameBoard = ({
 
   const isMyTurn = myClientId !== null && currentTurn === myClientId && !isFrozen;
   const lastSkip = feedback.findLast(event => event.recipient === myClientId && event.cause !== 'draw');
+  const choices = settings.sevenSwap ? getSwapChoices(opponents) : [];
+  const selectedSeven = selection && hand.find(card => card.id === selection.cardId);
+  // A replacement in the same seat must never inherit an open choice.
+  const canSwap = selection && selectedSeven && isMyTurn && canPlayCard?.(selectedSeven) &&
+    requiresSwapTarget(selectedSeven, hand.length, settings.sevenSwap) &&
+    selection.targets.length === choices.length &&
+    choices.every((choice, index) => choice.clientId === selection.targets[index]);
+  if (selection && !canSwap) setSelection(null);
+
+  const handleSwap = (targetId: number) => {
+    if (canSwap && selection.targets.includes(targetId)) {
+      onPlayCard?.(selection.cardId, undefined, targetId);
+    }
+    setSelection(null);
+  };
 
   // Handle card click
   const handleCardClick = (card: Card) => {
@@ -136,7 +153,11 @@ export const GameBoard = ({
       return;
     }
 
-    // Normal cards can be played immediately
+    if (requiresSwapTarget(card, hand.length, settings.sevenSwap)) {
+      setSelection({ cardId: card.id, targets: choices.map(choice => choice.clientId) });
+      return;
+    }
+
     onPlayCard(card.id);
   };
 
@@ -231,7 +252,15 @@ export const GameBoard = ({
         })}
       </div>
 
-      {/* Wild color selection modal */}
+      {settings.sevenSwap && (
+        <SwapTargetModal
+          isOpen={Boolean(canSwap)}
+          choices={choices}
+          onSelect={handleSwap}
+          onCancel={() => setSelection(null)}
+        />
+      )}
+
       <WildColorModal
         isOpen={selectedWildCard !== null}
         onSelect={handleColorSelect}

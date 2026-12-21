@@ -9,10 +9,12 @@
 
 import { useCallback, useRef, useEffect } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
-import { CARD_COLORS, Card, isWildDrawFour, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard } from '@/lib/game/cards';
+import { CARD_COLORS, Card, isWildDrawFour, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard, requiresSwapTarget } from '@/lib/game/cards';
+import type { OrphanHand } from '@/hooks/useGameState';
 import { dealCards, nextSeat, passPenalty, settlePenalty } from '@/lib/game/penalties';
 import { createDeck, shuffle } from '@/lib/game/deck';
 import { recordOutcome } from '@/lib/game/drawOutcomes';
+import { recordSwapOutcome } from '@/lib/game/swapOutcomes';
 import { Player } from '@/hooks/useRoom';
 import { calculateHandPoints } from '@/lib/game/scoring';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@/lib/game/constants';
@@ -21,6 +23,8 @@ import type * as Y from 'yjs';
 interface UseGameEngineOptions {
   /** Current player list from the room */
   players: Player[];
+  /** Mandatory swaps require live presence at the time the host processes the action. */
+  isPlayerConnected?: (clientId: number) => boolean;
   /** My own client ID */
   myClientId: number | null;
   /** Starting hand size from game settings */
@@ -32,6 +36,7 @@ interface UseGameEngineOptions {
   /** Whether Force Play house rule is enabled */
   forcePlay?: boolean;
   drawStacking?: boolean;
+  sevenSwap?: boolean;
 }
 
 interface UseGameEngineReturn {
@@ -45,12 +50,14 @@ interface UseGameEngineReturn {
 
 export const useGameEngine = ({
   players,
+  isPlayerConnected,
   myClientId,
   startingHandSize,
   isHost,
   scoreLimit,
   forcePlay = false,
   drawStacking = false,
+  sevenSwap = false,
 }: UseGameEngineOptions): UseGameEngineReturn => {
   const { doc } = useGame();
   // Host keeps the deck in memory only — never in shared state
@@ -88,6 +95,7 @@ export const useGameEngine = ({
     if (!doc) return;
     const state = doc.getMap('gameState');
     state.set('drawOutcomes', []);
+    state.set('swapOutcomes', []);
     state.set('pendingDrawCount', 0);
     state.set('lastPlayedBy', null);
     const direction = first.symbol === 'reverse' ? -1 : 1;
@@ -251,11 +259,28 @@ export const useGameEngine = ({
             return;
           }
 
+          let swap: { target: number; hand: Card[] } | undefined;
+          if (requiresSwapTarget(card, playerHand.length, sevenSwap)) {
+            const target = action.swapTargetId;
+            const orphans = (gameStateMap.get('orphanHands') as OrphanHand[] | undefined) ?? [];
+            if (target === undefined || !Number.isSafeInteger(target) || target < 0 || target === clientId ||
+                !turnOrder.includes(target) || !isPlayerConnected?.(target) ||
+                orphans.some(orphan => orphan.originalClientId === target)) {
+              actionsMap.set(clientIdStr, null);
+              return;
+            }
+            const hand = dealtHandsMap.get(String(target));
+            if (!Array.isArray(hand) || !hand.length) {
+              actionsMap.set(clientIdStr, null);
+              return;
+            }
+            swap = { target, hand };
+          }
+
           // Execute PLAY_CARD
           doc.transact(() => {
             // Remove card from hand
             const newHand = playerHand.filter((c) => c.id !== card.id);
-            dealtHandsMap.set(clientIdStr, newHand);
 
             // Track who played the card
             gameStateMap.set('lastPlayedBy', clientId);
@@ -270,8 +295,10 @@ export const useGameEngine = ({
             const newDiscardPile = [...discardPile, playedCard];
             gameStateMap.set('discardPile', newDiscardPile);
 
-            // Update card count
-            gameStateMap.set('playerCardCounts', { ...playerCardCounts, [clientId]: newHand.length });
+            if (!swap) {
+              dealtHandsMap.set(clientIdStr, newHand);
+              gameStateMap.set('playerCardCounts', { ...playerCardCounts, [clientId]: newHand.length });
+            }
             actionsMap.set(clientIdStr, null);
             const recipient = nextSeat(turnOrder, currentTurn, direction);
             const cause = playedCard.symbol;
@@ -324,6 +351,14 @@ export const useGameEngine = ({
             }
 
             // Apply card effects and advance turn
+            if (swap) {
+              dealtHandsMap.set(clientIdStr, swap.hand);
+              dealtHandsMap.set(String(swap.target), newHand);
+              gameStateMap.set('playerCardCounts', {
+                ...playerCardCounts, [clientId]: swap.hand.length, [swap.target]: newHand.length,
+              });
+              recordSwapOutcome(gameStateMap, clientId, swap.target);
+            }
             if (penalty) {
               const total = pending + penalty;
               if (drawStacking) passPenalty(doc, deckRef.current, recipient, total, forcePlay);
@@ -386,7 +421,7 @@ export const useGameEngine = ({
 
     actionsMap.observe(observer);
     return () => actionsMap.unobserve(observer);
-  }, [doc, myClientId, isHost, scoreLimit, forcePlay, drawStacking]);
+  }, [doc, myClientId, isHost, scoreLimit, forcePlay, drawStacking, sevenSwap, isPlayerConnected]);
 
   return { initializeGame, initializeRound, deckRef };
 };

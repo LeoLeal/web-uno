@@ -12,6 +12,7 @@ import { useSessionResilience } from '@/hooks/useSessionResilience';
 import { useGamePlay } from '@/hooks/useGamePlay';
 import { useGameAudioFeedback } from '@/hooks/useGameAudioFeedback';
 import { useDrawFeedback } from '@/hooks/useDrawFeedback';
+import { useSwapReactions } from '@/hooks/useSwapReactions';
 import { useChatNetwork } from '@/hooks/useChatNetwork';
 import { CardColor } from '@/lib/game/cards';
 import { MAX_PLAYERS } from '@/lib/game/constants';
@@ -37,8 +38,10 @@ const RoomPageContent = ({ id }: { id: string }) => {
 
   const {
     players,
+    isPlayerConnected,
     isSynced,
     restoredOutcomes,
+    restoredSwaps,
     updateMyState,
     myClientId,
     amIHost,
@@ -48,7 +51,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
     reorderPlayers,
     randomizePlayers,
   } = useRoom(id);
-  const { status, currentTurn, direction, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, drawOutcomes, initGame } = useGameState();
+  const { status, currentTurn, direction, discardPile, playerCardCounts, turnOrder, lockedPlayers, orphanHands, winner, endType, scores, lastRoundPoints, lastPlayedBy, drawOutcomes, swapOutcomes, initGame } = useGameState();
   const { settings } = useGameSettings();
   const { hand } = usePlayerHand({ myClientId });
   const [hasJoined, setHasJoined] = useState(false);
@@ -61,10 +64,12 @@ const RoomPageContent = ({ id }: { id: string }) => {
   // Game engine — host-only deck management and dealing (hands delivered via Yjs)
   const { initializeGame, initializeRound, deckRef } = useGameEngine({
     players,
+    isPlayerConnected,
     myClientId,
     startingHandSize: settings.startingHandSize,
     isHost: amIHost,
     scoreLimit: settings.scoreLimit,
+    sevenSwap: settings.sevenSwap ?? false,
     forcePlay: settings.forcePlay,
     drawStacking: settings.drawStacking,
   });
@@ -94,6 +99,11 @@ const RoomPageContent = ({ id }: { id: string }) => {
   const feedback = useDrawFeedback({
     drawStacking: settings.drawStacking, pendingDrawCount, isMuted,
     history: drawOutcomes, restoredOutcomes, status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
+  });
+
+  useSwapReactions({
+    history: swapOutcomes, restoredSwaps, sevenSwap: settings.sevenSwap,
+    status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
   });
 
   useGameAudioFeedback({
@@ -129,8 +139,12 @@ const RoomPageContent = ({ id }: { id: string }) => {
   };
 
   // Gameplay action handlers
-  const handlePlayCard = (cardId: string, chosenColor?: CardColor) => {
-    submitAction({ type: 'PLAY_CARD', cardId, chosenColor });
+  const handlePlayCard = (cardId: string, chosenColor?: CardColor, swapTargetId?: number) => {
+    submitAction({
+      type: 'PLAY_CARD', cardId,
+      ...(chosenColor && { chosenColor }),
+      ...(swapTargetId !== undefined && { swapTargetId }),
+    });
   };
 
   const handleDrawCard = () => {

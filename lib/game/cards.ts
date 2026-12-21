@@ -97,10 +97,13 @@ export const isCardPlayable = (card: Card, topDiscard: Card | null, pendingDrawC
 export const hasPlayableCard = (hand: Card[], topDiscard: Card | null, pendingDrawCount = 0): boolean =>
   hand.some((card) => isCardPlayable(card, topDiscard, pendingDrawCount));
 
+export const requiresSwapTarget = (card: Card, handSize: number, sevenSwap?: boolean): boolean =>
+  sevenSwap === true && card.symbol === '7' && handSize > 1;
+
 /**
  * Player action types for the action queue system.
  * Peers submit actions to the host for validation and execution.
  */
 export type PlayerAction =
-  | { type: 'PLAY_CARD'; cardId: string; chosenColor?: CardColor }
+  | { type: 'PLAY_CARD'; cardId: string; chosenColor?: CardColor; swapTargetId?: number }
   | { type: 'DRAW_CARD' };

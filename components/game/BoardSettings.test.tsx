@@ -14,7 +14,8 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
       return;
     }
     const stacking = screen.getByRole('button', { name: 'Draw Stacking' });
-    expect(stacking.nextElementSibling).toBe(warning);
+    const rules = screen.getByRole('group', { name: 'House rules' });
+    expect(within(rules).getAllByRole('button').at(-1)).toBe(warning);
     await user.pointer([{ keys: '[TouchA]', target: warning! }]);
     expect(warning).toHaveAccessibleDescription(
       "Manual penalty draws Automatic penalty draws are disabled. Tap the draw pile to take the full penalty, even if you can't stack."

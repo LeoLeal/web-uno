@@ -19,6 +19,18 @@ describe('useGameSettings', () => {
   });
 
   describe('reading settings', () => {
+    it('only enables Seven Swap for an explicit true value', () => {
+      const map = mockDoc.getMap('gameSettings');
+      map.set('startingHandSize', 5);
+      const { result } = renderHook(() => useGameSettings());
+      expect(result.current.settings.sevenSwap).toBe(false);
+      for (const value of [true, false, 'true', 1, null]) {
+        act(() => { map.set('sevenSwap', value); });
+        expect(result.current.settings.sevenSwap).toBe(value === true);
+        expect(getSettingsSummary(result.current.settings).includes('7-Swap')).toBe(value === true);
+      }
+    });
+
     it('should return default settings when map is empty', () => {
       const { result } = renderHook(() => useGameSettings());
 

@@ -158,6 +158,26 @@ describe('GameSettingsModal', () => {
   });
 
   describe('save', () => {
+    it('saves Seven Swap independently and explains the same rule on the board', () => {
+      const view = render(<GameSettingsModal {...defaultProps} />);
+      const toggle = screen.getByRole('switch', { name: /seven swap/i });
+      expect(toggle).toBeEnabled();
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText('Seven Swap').closest('label')).not.toHaveTextContent('Coming soon');
+      const help = screen.getByText(/must swap your remaining hand/).textContent!;
+      expect(help).toContain('last card, you win the round immediately');
+      fireEvent.click(toggle);
+      fireEvent.click(screen.getByText('Save Settings'));
+      const saved = { ...DEFAULT_SETTINGS, sevenSwap: true };
+      expect(defaultProps.onSave).toHaveBeenCalledExactlyOnceWith(saved);
+      view.unmount();
+      const board = render(<BoardSettings settings={saved} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Seven Swap' }));
+      expect(screen.getByRole('tooltip')).toHaveTextContent(help);
+      board.rerender(<BoardSettings settings={DEFAULT_SETTINGS} />);
+      expect(screen.queryByRole('button', { name: 'Seven Swap' })).toBeNull();
+    });
+
     it('should call onSave with current draft when clicking Save', () => {
       const onSave = vi.fn();
       render(<GameSettingsModal {...defaultProps} onSave={onSave} />);
@@ -216,6 +236,9 @@ describe('GameSettingsModal', () => {
         'aria-checked',
         'false'
       );
+      expect(screen.getByRole('switch', { name: /seven swap/i })).not.toBeChecked();
+      fireEvent.click(screen.getByText('Save Settings'));
+      expect(defaultProps.onSave).toHaveBeenCalledWith(DEFAULT_SETTINGS);
     });
   });
 
@@ -271,7 +294,6 @@ describe('GameSettingsModal', () => {
       const unimplementedIds = [
         'setting-jumpIn',
         'setting-zeroSwap',
-        'setting-sevenSwap',
         'setting-multipleCardPlay',
       ];
       for (const id of unimplementedIds) {
@@ -290,7 +312,7 @@ describe('GameSettingsModal', () => {
       render(<GameSettingsModal {...defaultProps} />);
 
       const comingSoonLabels = screen.getAllByText('Coming soon');
-      expect(comingSoonLabels).toHaveLength(4);
+      expect(comingSoonLabels).toHaveLength(3);
     });
 
     it('should NOT show "Coming soon" for Force Play', () => {

@@ -24,7 +24,7 @@ export interface GameSettings {
   jumpIn: boolean;
   /** When 0 is played, all hands rotate in direction of play */
   zeroSwap: boolean;
-  /** When 7 is played, player may swap hands with another player */
+  /** A non-final 7 requires exchanging the remaining hand with an opponent. */
   sevenSwap: boolean;
   /** Player must play if they have a valid card (cannot choose to draw) */
   forcePlay: boolean;
@@ -58,7 +58,7 @@ export const SETTING_DESCRIPTIONS: Record<keyof GameSettings, string> = {
   jumpIn:
     'Play an identical card (same color AND number) out of turn, even when it\'s not your turn.',
   zeroSwap: 'When a 0 is played, all players pass their hands in the direction of play.',
-  sevenSwap: 'When a 7 is played, you may swap your hand with any other player.',
+  sevenSwap: 'When you play a 7, you must swap your remaining hand with another player. If the 7 is your last card, you win the round immediately.',
   forcePlay: 'If you have a playable card, you must play it. You cannot choose to draw instead.',
   multipleCardPlay:
     'Play all matching cards at once (same number, any colors) in a single turn.',
@@ -93,6 +93,7 @@ export const BOOLEAN_SETTING_LABELS: Record<BooleanSettingKey, string> = {
  */
 export const IMPLEMENTED_RULES: ReadonlySet<BooleanSettingKey> = new Set<BooleanSettingKey>([
   'drawStacking',
+  'sevenSwap',
   'forcePlay',
 ]);
 

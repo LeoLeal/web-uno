@@ -3,6 +3,7 @@ import { useGame } from '@/components/providers/GameProvider';
 import { Card } from '@/lib/game/cards';
 import { EndType } from '@/lib/game/constants';
 import { readOutcomes, type DrawOutcome } from '@/lib/game/drawOutcomes';
+import { readSwapOutcomes, type SwapOutcome } from '@/lib/game/swapOutcomes';
 
 export type GameStatus = 'LOBBY' | 'PLAYING' | 'PAUSED_WAITING_PLAYER' | 'ROUND_ENDED' | 'ENDED';
 export type { EndType };
@@ -36,6 +37,7 @@ export const useGameState = () => {
   const [statusBeforePause, setStatusBeforePause] = useState<GameStatus | null>(null);
   const [lastPlayedBy, setLastPlayedBy] = useState<number | null>(null);
   const [drawOutcomes, setDrawOutcomes] = useState<DrawOutcome[]>();
+  const [swapOutcomes, setSwapOutcomes] = useState<SwapOutcome[]>();
   const [pendingDrawCount, setPendingDrawCount] = useState(0);
 
   useEffect(() => {
@@ -96,6 +98,7 @@ export const useGameState = () => {
       const lastPlayed = gameStateMap.get('lastPlayedBy') as number | undefined;
       setLastPlayedBy(lastPlayed ?? null);
       setDrawOutcomes(readOutcomes(gameStateMap));
+      setSwapOutcomes(readSwapOutcomes(gameStateMap));
       setPendingDrawCount((gameStateMap.get('pendingDrawCount') as number | undefined) ?? 0);
     };
 
@@ -139,6 +142,7 @@ export const useGameState = () => {
     statusBeforePause,
     lastPlayedBy,
     drawOutcomes,
+    swapOutcomes,
     pendingDrawCount,
     startGame,
     initGame,

@@ -6,15 +6,27 @@ import {
   isNumberCard,
   isCardPlayable,
   hasPlayableCard,
+  requiresSwapTarget,
   Card,
 } from './cards';
 
 describe('Card predicates', () => {
+  it('requires a target only for an enabled non-final seven', () => {
+    const seven: Card = { id: '7', symbol: '7', color: 'red' };
+    expect(requiresSwapTarget(seven, 2, true)).toBe(true);
+    expect(requiresSwapTarget(seven, 2, false)).toBe(false);
+    expect(requiresSwapTarget(seven, 2)).toBe(false);
+    expect(requiresSwapTarget(seven, 1, true)).toBe(false);
+    expect(requiresSwapTarget({ ...seven, symbol: '0' }, 2, true)).toBe(false);
+    expect(requiresSwapTarget({ ...seven, symbol: 'wild' }, 2, true)).toBe(false);
+  });
+
   it.each(['draw2', 'wild-draw4'] as const)('uses the latest %s at a total of four', symbol => {
     const top: Card = { id: 'top', symbol, color: 'red' };
     const two: Card = { id: '2', symbol: 'draw2', color: symbol === 'draw2' ? 'blue' : 'red' };
     const four: Card = { id: '4', symbol: 'wild-draw4' };
     const others: Card[] = [
+      { id: '7', symbol: '7', color: 'red' },
       { id: 'wild', symbol: 'wild' }, { id: '5', symbol: '5', color: 'red' },
       { id: 'skip', symbol: 'skip', color: 'red' }, { id: 'rev', symbol: 'reverse', color: 'red' },
     ];

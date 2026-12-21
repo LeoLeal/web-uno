@@ -29,12 +29,8 @@ export const BoardSettings = ({ settings }: BoardSettingsProps): React.JSX.Eleme
   const rulesRef = useRef<HTMLDivElement>(null);
   const { startingHandSize, scoreLimit } = settings;
   const score = scoreLimit === null ? 'Single Round' : scoreLimit === Infinity ? '∞' : `${scoreLimit} pts`;
-  const enabled: HelpKey[] = [];
-  for (const key of BOOLEAN_SETTING_KEYS) {
-    if (!settings[key]) continue;
-    enabled.push(key);
-    if (key === 'drawStacking' && !settings.forcePlay) enabled.push('manualDraw');
-  }
+  const enabled: HelpKey[] = BOOLEAN_SETTING_KEYS.filter(key => settings[key]);
+  if (settings.drawStacking && !settings.forcePlay) enabled.push('manualDraw');
 
   useEffect(() => {
     if (!open) return;
