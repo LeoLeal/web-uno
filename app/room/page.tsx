@@ -33,6 +33,58 @@ import { formatRoomId } from '@/lib/room-code';
 import { cn } from '@/lib/utils';
 import { GameProvider } from '@/components/providers/GameProvider';
 
+const roomInvitation = () => ({
+  title: 'P2P Uno',
+  text: 'Join my Uno game!',
+  url: window.location.href,
+});
+
+const canShareInvitation = (invitation: ShareData) =>
+  typeof navigator.share === 'function' &&
+  (typeof navigator.canShare !== 'function' || navigator.canShare(invitation));
+
+const RoomInvitationButton = ({ id }: { id: string }) => {
+  const [showCopyHelp, setShowCopyHelp] = useState(false);
+  const action = canShareInvitation(roomInvitation()) ? 'share' : 'copy';
+
+  const handleInvitation = async () => {
+    setShowCopyHelp(false);
+    const invitation = roomInvitation();
+    if (canShareInvitation(invitation)) {
+      try {
+        await navigator.share(invitation);
+        return;
+      } catch (error) {
+        if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(invitation.url);
+    } catch {
+      setShowCopyHelp(true);
+    }
+  };
+
+  return (
+    <div className="mt-1 text-xs">
+      <button
+        type="button"
+        className="text-left font-mono text-(--cream-dark) opacity-70 select-none cursor-pointer transition-opacity hover:opacity-100 focus-visible:opacity-100"
+        onClick={handleInvitation}
+      >
+        Room: {formatRoomId(id)} <br />
+        (Click to {action} URL)
+      </button>
+      {showCopyHelp && (
+        <p role="alert" className="mt-1 max-w-60 text-(--cream)">
+          Copy the room URL from your browser’s address bar.
+        </p>
+      )}
+    </div>
+  );
+};
+
 const RoomPageContent = ({ id }: { id: string }) => {
   const navigate = useNavigate();
 
@@ -199,10 +251,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
           <span className="text-(--cream)">P2P Uno</span>
           <span className="text-xs bg-(--felt-dark) px-2 py-1 rounded text-(--cream-dark) font-mono border border-(--copper-border)">BETA</span>
         </h1>
-        <div className="text-xs text-(--cream-dark) opacity-70 font-mono mt-1 select-none cursor-pointer hover:opacity-100 transition-opacity"
-          onClick={() => navigator.clipboard.writeText(window.location.href)}>
-          Room: {formatRoomId(id)}<br />(Click to copy URL)
-        </div>
+        <RoomInvitationButton id={id} />
       </div>
 
       <div className="flex items-center gap-4">
