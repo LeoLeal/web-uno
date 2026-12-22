@@ -7,6 +7,28 @@
   animation: balloonPopIn 0.2s ease-out forwards;
 }
 
+/* Every seat can speak at once during a rotation. Keep each balloon over its own seat. */
+.rotationRow > div {
+  min-width: 7rem;
+}
+
+.rotationRow .chatBalloon:has(.transferMessage) {
+  max-width: 7.25rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.rotationRow .transferMessage {
+  word-break: break-all;
+}
+
+@media (width < 48rem) {
+  .rotationRow {
+    padding-top: 2rem;
+  }
+}
+
 @supports (anchor-name: --test) {
   .chatBalloon {
     /* Modern anchor positioning - center horizontally on the avatar */

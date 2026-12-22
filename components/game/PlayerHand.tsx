@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Card } from '@/lib/game/cards';
 import { FEEDBACK_MS } from '@/hooks/useDrawFeedback';
+import type { TransferCue } from '@/hooks/useSwapReactions';
 import styles from './PlayerHand.module.css';
 import { UnoCard } from '@/components/ui/UnoCard';
 import { ChatInput } from './ChatInput';
@@ -13,6 +14,8 @@ interface PlayerHandProps {
   handRef?: React.Ref<HTMLDivElement>;
   pendingCards?: number;
   skipId?: string;
+  transfer?: TransferCue;
+  reserveTransferSpace?: boolean;
   cards: Card[];
   playerNumber?: number;
   isMyTurn?: boolean;
@@ -24,6 +27,11 @@ interface PlayerHandProps {
   className?: string;
 }
 
+const feedbackClass = cn(
+  'absolute left-1/2 -translate-x-1/2 z-60 rounded-full bg-(--felt-dark) px-3 py-0.5 text-red-400 font-black tracking-widest drop-shadow-md pointer-events-none',
+  styles.skipped
+);
+
 /**
  * Displays the player's hand as a fanned arc of cards at the bottom of the screen.
  * Cards are rotated to follow an arc curve with the center card highest.
@@ -34,6 +42,8 @@ export const PlayerHand = ({
   handRef,
   pendingCards = 0,
   skipId,
+  transfer,
+  reserveTransferSpace,
   cards,
   playerNumber,
   isMyTurn = false,
@@ -47,6 +57,7 @@ export const PlayerHand = ({
   const cardCount = cards.length;
   const [dismissedSkip, setDismissedSkip] = useState<string>();
   if (isMyTurn && skipId && dismissedSkip !== skipId) setDismissedSkip(skipId);
+  const showSkip = !isMyTurn && skipId && skipId !== dismissedSkip;
 
   /**
    * Calculate card spacing to fit within screen width.
@@ -140,11 +151,22 @@ export const PlayerHand = ({
         })}
       </div>
 
-      {!isMyTurn && skipId && skipId !== dismissedSkip && (
+      {transfer && (
+        <div
+          key={transfer.id}
+          aria-hidden="true"
+          className={cn(feedbackClass, 'w-max max-w-full whitespace-nowrap text-sm sm:text-base',
+            isMyTurn || showSkip ? '-top-17' : '-top-8')}
+          style={{ animationDuration: `${FEEDBACK_MS}ms` }}
+        >
+          {transfer.text}
+        </div>
+      )}
+      {showSkip && (
         <div
           key={skipId}
           aria-hidden="true"
-          className={cn('absolute -top-8 left-1/2 -translate-x-1/2 z-60 rounded-full bg-(--felt-dark) px-3 py-0.5 text-red-400 font-black tracking-widest drop-shadow-md pointer-events-none', styles.skipped)}
+          className={cn(feedbackClass, '-top-8')}
           style={{ animationDuration: `${FEEDBACK_MS}ms` }}
         >
           SKIPPED
@@ -162,7 +184,7 @@ export const PlayerHand = ({
       {onSendMessage && (
         <div className={cn(
           "hidden md:block w-full max-w-[300px] sm:max-w-xs md:max-w-md px-2 sm:px-4 absolute transition-all duration-300 z-50",
-          isMyTurn ? "bottom-[220px]" : "bottom-[220px]"
+          reserveTransferSpace ? 'bottom-60' : 'bottom-[220px]'
         )}>
           <ChatInput onSendMessage={onSendMessage} />
         </div>
@@ -170,7 +192,8 @@ export const PlayerHand = ({
 
       {/* Player score (multi-round games only) */}
       {showScore && (
-        <div className="absolute -top-8 right-8 text-sm text-(--cream-dark) opacity-70 font-medium">
+        <div className={cn('absolute -top-8 right-8 text-sm text-(--cream-dark) opacity-70 font-medium',
+          transfer && !isMyTurn && !showSkip && 'max-sm:-top-16')}>
           {score ?? 0} pts
         </div>
       )}

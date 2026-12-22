@@ -57,7 +57,7 @@ export const SETTING_DESCRIPTIONS: Record<keyof GameSettings, string> = {
     "Equal-or-higher stacking: play a +2 or +4 on a +2, and only a +4 on a +4. Each card adds to the penalty passed to the next player. With Force Play enabled, you must stack if you can and automatically draw the total if you can't.",
   jumpIn:
     'Play an identical card (same color AND number) out of turn, even when it\'s not your turn.',
-  zeroSwap: 'When a 0 is played, all players pass their hands in the direction of play.',
+  zeroSwap: 'When you play a 0, everyone passes their remaining hand to the next player in the direction of play. If the 0 is your last card, you win the round immediately.',
   sevenSwap: 'When you play a 7, you must swap your remaining hand with another player. If the 7 is your last card, you win the round immediately.',
   forcePlay: 'If you have a playable card, you must play it. You cannot choose to draw instead.',
   multipleCardPlay:
@@ -93,6 +93,7 @@ export const BOOLEAN_SETTING_LABELS: Record<BooleanSettingKey, string> = {
  */
 export const IMPLEMENTED_RULES: ReadonlySet<BooleanSettingKey> = new Set<BooleanSettingKey>([
   'drawStacking',
+  'zeroSwap',
   'sevenSwap',
   'forcePlay',
 ]);

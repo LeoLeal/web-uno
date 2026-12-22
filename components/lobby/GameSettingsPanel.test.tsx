@@ -57,6 +57,12 @@ describe('GameSettingsPanel', () => {
   });
 
   describe('summary text', () => {
+    it.each([true, false])('shows 0-Swap only when enabled: %s', zeroSwap => {
+      mockSettings = { ...DEFAULT_SETTINGS, zeroSwap };
+      render(<GameSettingsPanel isHost={false} />);
+      expect(Boolean(screen.queryByText(/0-Swap/))).toBe(zeroSwap);
+    });
+
     it('should show "Standard rules" when all defaults', () => {
       render(<GameSettingsPanel isHost={false} />);
 

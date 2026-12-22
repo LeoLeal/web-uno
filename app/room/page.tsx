@@ -69,6 +69,7 @@ const RoomPageContent = ({ id }: { id: string }) => {
     startingHandSize: settings.startingHandSize,
     isHost: amIHost,
     scoreLimit: settings.scoreLimit,
+    zeroSwap: settings.zeroSwap,
     sevenSwap: settings.sevenSwap ?? false,
     forcePlay: settings.forcePlay,
     drawStacking: settings.drawStacking,
@@ -101,8 +102,8 @@ const RoomPageContent = ({ id }: { id: string }) => {
     history: drawOutcomes, restoredOutcomes, status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
   });
 
-  useSwapReactions({
-    history: swapOutcomes, restoredSwaps, sevenSwap: settings.sevenSwap,
+  const transfer = useSwapReactions({
+    history: swapOutcomes, restoredSwaps, sevenSwap: settings.sevenSwap, zeroSwap: settings.zeroSwap,
     status, roomId: id, synced: isSynced && hasJoined, myClientId, sendMessage,
   });
 
@@ -300,6 +301,8 @@ const RoomPageContent = ({ id }: { id: string }) => {
             <GameBoard
               pendingDrawCount={pendingDrawCount}
               feedback={feedback}
+              lastDrawBeforeRotationId={swapOutcomes?.findLast(event => event.kind === 'zero')?.lastDrawId}
+              transfer={transfer}
               players={players}
               myClientId={myClientId}
               hostId={hostId}

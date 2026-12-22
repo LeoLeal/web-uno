@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ChatMessage } from '@/lib/websocket/ChatNetwork';
-import { CHAT_MESSAGE_DURATION_MS } from '@/lib/game/constants';
+import { CHAT_MESSAGE_DURATION_MS, ZERO_SWAP_PREFIX } from '@/lib/game/constants';
 import styles from './ChatBalloon.module.css';
 
 interface ChatBalloonProps {
@@ -48,6 +48,7 @@ export const ChatBalloon = ({ messages, anchorName }: ChatBalloonProps) => {
                 'break-words transition-opacity duration-500', 
                 isFadingOut ? 'opacity-0' : 'opacity-100',
                 styles.messageFadeIn,
+                msg.text.startsWith(ZERO_SWAP_PREFIX) && styles.transferMessage,
                 index > 0 && 'border-t border-gray-100 pt-1 mt-1' // Divider for appended messages
               )}
             >

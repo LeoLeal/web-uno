@@ -14,6 +14,8 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const players = [1, 2, 3].map(clientId => ({ clientId, name: `P${clientId}`, isHost: clientId === 1 }));
 const seven: Card = { id: 'a', symbol: '7', color: 'red' };
+const zero: Card = { id: 'zero', symbol: '0', color: 'red' };
+const playZero = { type: 'PLAY_CARD', cardId: zero.id };
 const rest: Card[] = [{ ...seven, id: 'b' }, { id: 'five', symbol: '5', color: 'blue' }];
 const top: Card = { id: 'top', symbol: '3', color: 'red' };
 const targetHand: Card[] = [{ id: 'two', symbol: '2', color: 'blue' }];
@@ -26,6 +28,7 @@ const setup = (options: Partial<Parameters<typeof useGameEngine>[0]> = {}) => {
   state.set('status', 'PLAYING');
   state.set('currentTurn', 1);
   state.set('turnOrder', [1, 2, 3]);
+  state.set('lockedPlayers', players);
   state.set('direction', 1);
   state.set('playerCardCounts', { 1: 3, 2: 1, 3: 1 });
   state.set('discardPile', [top]);
@@ -51,15 +54,118 @@ const setup = (options: Partial<Parameters<typeof useGameEngine>[0]> = {}) => {
   return { state, hands, engine, submit, expectRejected };
 };
 
-it.each([null, 100, Infinity])('resets swap history on opening sevens with limit %s', scoreLimit => {
-  const { state, engine, hands } = setup({ scoreLimit });
+const setupZero = (options: Partial<Parameters<typeof useGameEngine>[0]> = {}) => {
+  const game = setup({ zeroSwap: true, ...options });
+  game.hands.set('1', [zero, ...rest]);
+  return game;
+};
+
+it.each(['illegal', 'out of turn', 'unowned', 'pending', 'paused', 'disconnected', 'duplicate',
+  'orphan', 'missing hand', 'empty hand', 'missing name', 'missing actor'])(
+  'rejects a zero without changing the game: %s', reason => {
+    const { state, hands, expectRejected } = setupZero({
+      drawStacking: true, players: reason === 'disconnected' ? players.slice(0, 2) : players,
+    });
+    if (reason === 'illegal') state.set('discardPile', [{ ...top, color: 'blue' }]);
+    if (reason === 'out of turn') state.set('currentTurn', 2);
+    if (reason === 'paused') state.set('status', 'PAUSED_WAITING_PLAYER');
+    if (reason === 'pending') {
+      state.set('discardPile', [{ ...top, symbol: 'draw2' }]);
+      state.set('pendingDrawCount', 2);
+    }
+    if (reason === 'duplicate') state.set('turnOrder', [1, 2, 2]);
+    if (reason === 'orphan') state.set('orphanHands', [{ originalClientId: 3, cards: targetHand }]);
+    if (reason === 'missing hand') hands.delete('3');
+    if (reason === 'empty hand') hands.set('3', []);
+    if (reason === 'missing name') state.set('lockedPlayers', players.slice(0, 2));
+    if (reason === 'missing actor') state.set('turnOrder', [2, 3]);
+    expectRejected(reason === 'unowned' ? { ...playZero, cardId: 'unknown' } : playZero);
+  },
+);
+
+it.each([true, false])('rotates only the resumed seats (replacement: %s)', replace => {
+  const roster = players.slice(0, 2);
+  if (replace) roster.push({ clientId: 4, name: 'New', isHost: false });
+  const { state, hands, submit } = setupZero({ players: roster });
+  state.set('turnOrder', roster.map(p => p.clientId));
+  state.set('lockedPlayers', roster);
+  hands.delete('3');
+  if (replace) hands.set('4', targetHand);
+  submit(playZero);
+  expect(hands.get('2')).toEqual(rest);
+  expect(hands.get('1')).toEqual(replace ? targetHand : [{ ...top, id: 'three' }]);
+  expect(hands.has('3')).toBe(false);
+  const outcome = readSwapOutcomes(state)[0];
+  expect(outcome.kind === 'zero' && outcome.transfers.map(t => t.recipientName))
+    .toEqual(replace ? ['P2', 'New', 'P1'] : ['P2', 'P1']);
+});
+
+it.each([1, -1])('commits a single complete rotation to a peer in direction %i', direction => {
+  const { state, engine } = setupZero();
+  state.set('direction', direction);
+  const beforeDeck = [...engine.deckRef.current];
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+  const actions = peer.getMap('actions');
+  actions.set('1', { ...playZero, swapTargetId: 99 });
+  const snapshots: unknown[] = [];
+  peer.on('update', () => snapshots.push({
+    action: actions.get('1'), hands: peer.getMap('dealtHands').toJSON(), state: peer.getMap('gameState').toJSON(),
+  }));
+  doc.on('update', (update: Uint8Array) => Y.applyUpdate(peer, update));
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)));
+  const three = [{ ...top, id: 'three' }];
+  const recipients = direction === 1 ? [2, 3, 1] : [3, 1, 2];
+  expect(snapshots).toMatchObject([{
+    action: null,
+    hands: direction === 1 ? { 1: targetHand, 2: rest, 3: three } : { 1: three, 2: targetHand, 3: rest },
+    state: {
+      direction, currentTurn: recipients[0], turnOrder: [1, 2, 3], lastPlayedBy: 1, discardPile: [top, zero],
+      scores: { 1: 10, 2: 0, 3: 0 }, playerCardCounts: { 1: 1, 2: 1, 3: 1, [recipients[0]]: 2 },
+      swapOutcomes: [{ id: expect.any(String), initiator: 1, kind: 'zero',
+        transfers: recipients.map((recipientId, i) => ({ giverId: i + 1, recipientId, recipientName: `P${recipientId}` })) }],
+    },
+  }]);
+  expect(readOutcomes(state)).toEqual([]);
+  expect(engine.deckRef.current).toEqual(beforeDeck);
+});
+
+it.each([false, undefined])('keeps zeros ordinary when zeroSwap is %s', zeroSwap => {
+  const { state, hands, submit } = setupZero({ zeroSwap });
+  submit(playZero);
+  expect(hands.toJSON()).toEqual({ 1: rest, 2: [{ ...top, id: 'three' }], 3: targetHand });
+  expect(state.toJSON()).toMatchObject({
+    currentTurn: 2, discardPile: [top, zero], playerCardCounts: { 1: 2, 2: 1, 3: 1 },
+  });
+  expect(readSwapOutcomes(state)).toEqual([]);
+});
+
+it('requires the only playable zero and still requires a target for the next seven', () => {
+  const { state, hands, submit, expectRejected } = setupZero({ forcePlay: true });
+  state.set('discardPile', [{ ...top, symbol: '0', color: 'green' }]);
+  hands.set('1', [zero, seven, rest[1]]);
+  expectRejected({ type: 'DRAW_CARD' });
+  submit(playZero);
+  expect(hands.get('2')).toEqual([seven, rest[1]]);
+  expect(readSwapOutcomes(state)).toHaveLength(1);
+  const actions = doc.getMap('actions');
+  act(() => { actions.set('2', { type: 'PLAY_CARD', cardId: seven.id }); });
+  expect(state.get('currentTurn')).toBe(2);
+  expect(readSwapOutcomes(state)).toHaveLength(1);
+  act(() => { actions.set('2', play); });
+  expect(readSwapOutcomes(state)[1]).toMatchObject({ initiator: 2, target: 3 });
+});
+
+const limits = [seven, zero].flatMap(card => [null, 15, 100, Infinity].map(scoreLimit => ({ card, scoreLimit })));
+it.each(limits)('resets swap history on opening $card.symbol with limit $scoreLimit', ({ card, scoreLimit }) => {
+  const { state, engine, hands } = setup({ scoreLimit, zeroSwap: true });
   vi.spyOn(deck, 'shuffle').mockImplementation(cards => cards);
-  vi.spyOn(deck, 'createDeck').mockImplementation(() => [...rest, ...targetHand, seven]);
+  vi.spyOn(deck, 'createDeck').mockImplementation(() => [...rest, ...targetHand, card]);
   const checkDeal = (initialize: () => void, starter: number) => {
     state.set('swapOutcomes', [{ id: 'old', initiator: 1, target: 3 }]);
     act(initialize);
     expect(state.toJSON()).toMatchObject({
-      discardPile: [seven], currentTurn: starter, lastPlayedBy: null, swapOutcomes: [], drawOutcomes: [],
+      discardPile: [card], currentTurn: starter, lastPlayedBy: null, swapOutcomes: [], drawOutcomes: [],
     });
     expect(hands.toJSON()).toEqual({ 1: [rest[0]], 2: [rest[1]], 3: targetHand });
   };
@@ -67,14 +173,14 @@ it.each([null, 100, Infinity])('resets swap history on opening sevens with limit
   if (scoreLimit !== null) checkDeal(engine.initializeRound, 2);
 });
 
-it.each([null, 15, 100, Infinity])('wins with a final seven at limit %s', scoreLimit => {
-  const { state, hands, submit } = setup({ scoreLimit });
-  hands.set('1', [seven]);
+it.each(limits)('wins with a final $card.symbol at limit $scoreLimit', ({ card, scoreLimit }) => {
+  const { state, hands, submit } = setup({ scoreLimit, zeroSwap: true });
+  hands.set('1', [card]);
   state.set('playerCardCounts', { 1: 1, 2: 1, 3: 1 });
-  submit(scoreLimit === 15 ? play : { type: 'PLAY_CARD', cardId: seven.id });
+  submit({ type: 'PLAY_CARD', cardId: card.id, ...(scoreLimit === 15 && { swapTargetId: 3 }) });
   expect(state.toJSON()).toMatchObject({
     status: scoreLimit === null || scoreLimit === 15 ? 'ENDED' : 'ROUND_ENDED',
-    winner: 1, currentTurn: 1, lastPlayedBy: 1, discardPile: [top, seven],
+    winner: 1, currentTurn: 1, lastPlayedBy: 1, discardPile: [top, card],
     playerCardCounts: { 1: 0, 2: 1, 3: 1 },
     ...(scoreLimit === null ? { endType: 'WIN' } : { lastRoundPoints: 5, scores: { 1: 15 } }),
   });

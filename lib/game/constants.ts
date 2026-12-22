@@ -12,6 +12,8 @@ export const MAX_PLAYERS = 10;
 /** Duration a chat message remains visible in milliseconds */
 export const CHAT_MESSAGE_DURATION_MS = 10000;
 
+export const ZERO_SWAP_PREFIX = '🫴➡️';
+
 /** Human-readable messages for player limit scenarios */
 export const PLAYER_LIMIT_MESSAGES = {
   /** Message shown when waiting for more players to reach minimum */

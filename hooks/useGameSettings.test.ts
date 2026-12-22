@@ -19,15 +19,15 @@ describe('useGameSettings', () => {
   });
 
   describe('reading settings', () => {
-    it('only enables Seven Swap for an explicit true value', () => {
+    it.each([['sevenSwap', '7-Swap'], ['zeroSwap', '0-Swap']] as const)('only enables %s for an explicit true value', (key, label) => {
       const map = mockDoc.getMap('gameSettings');
       map.set('startingHandSize', 5);
       const { result } = renderHook(() => useGameSettings());
-      expect(result.current.settings.sevenSwap).toBe(false);
+      expect(result.current.settings[key]).toBe(false);
       for (const value of [true, false, 'true', 1, null]) {
-        act(() => { map.set('sevenSwap', value); });
-        expect(result.current.settings.sevenSwap).toBe(value === true);
-        expect(getSettingsSummary(result.current.settings).includes('7-Swap')).toBe(value === true);
+        act(() => { map.set(key, value); });
+        expect(result.current.settings[key]).toBe(value === true);
+        expect(getSettingsSummary(result.current.settings).includes(label)).toBe(value === true);
       }
     });
 
@@ -99,6 +99,15 @@ describe('useGameSettings', () => {
   });
 
   describe('updateSettings', () => {
+    it('saves and resets Zero Swap independently', () => {
+      const { result } = renderHook(() => useGameSettings());
+      for (const zeroSwap of [true, false]) {
+        act(() => result.current.updateSettings({ ...DEFAULT_SETTINGS, zeroSwap }));
+        expect(mockDoc.getMap('gameSettings').get('zeroSwap')).toBe(zeroSwap);
+        expect(result.current.settings).toEqual({ ...DEFAULT_SETTINGS, zeroSwap });
+      }
+    });
+
     it('replicates the enabled summary and reset to a peer', () => {
       const { result } = renderHook(() => useGameSettings());
       const peer = new Y.Doc();

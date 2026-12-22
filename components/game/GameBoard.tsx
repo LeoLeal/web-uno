@@ -10,6 +10,7 @@ import { getSwapChoices } from '@/components/game/swapChoices';
 import { Player } from '@/hooks/useRoom';
 import { OrphanHand } from '@/hooks/useGameState';
 import { OpponentRow } from './OpponentRow';
+import chatStyles from './ChatBalloon.module.css';
 import { PlayDirectionIndicator } from './PlayDirectionIndicator';
 import { TableCenter } from './TableCenter';
 import { PlayerHand } from './PlayerHand';
@@ -17,11 +18,14 @@ import { WildColorModal } from './WildColorModal';
 import { cn } from '@/lib/utils';
 import type { ChatMessage } from '@/lib/websocket/ChatNetwork';
 import type { DrawOutcome } from '@/lib/game/drawOutcomes';
+import type { TransferCue } from '@/hooks/useSwapReactions';
 
 interface GameBoardProps {
   settings?: GameSettings;
   pendingDrawCount?: number;
   feedback?: DrawOutcome[];
+  lastDrawBeforeRotationId?: string;
+  transfer?: TransferCue;
   /** All players in the game */
   players: Player[];
   /** Current player's client ID */
@@ -71,6 +75,8 @@ export const GameBoard = ({
   settings = DEFAULT_SETTINGS,
   pendingDrawCount = 0,
   feedback = [],
+  lastDrawBeforeRotationId,
+  transfer,
   players,
   myClientId,
   hostId,
@@ -124,6 +130,8 @@ export const GameBoard = ({
 
   const isMyTurn = myClientId !== null && currentTurn === myClientId && !isFrozen;
   const lastSkip = feedback.findLast(event => event.recipient === myClientId && event.cause !== 'draw');
+  // A peer can receive draws on both sides of a rotation in a single update.
+  const lastPreRotationIndex = feedback.findIndex(event => event.id === lastDrawBeforeRotationId);
   const choices = settings.sevenSwap ? getSwapChoices(opponents) : [];
   const selectedSeven = selection && hand.find(card => card.id === selection.cardId);
   // A replacement in the same seat must never inherit an open choice.
@@ -184,11 +192,12 @@ export const GameBoard = ({
     >
       {/* Keep scrolling above the fixed hand, turn label, and desktop chat. */}
       <div className={cn(
-        'flex flex-1 flex-col min-h-0 mb-46',
-        onSendMessage ? 'md:mb-70' : 'md:mb-52'
+        'flex flex-1 flex-col min-h-0',
+        settings.zeroSwap ? ['mb-52', onSendMessage && 'md:mb-76'] : ['mb-46', onSendMessage ? 'md:mb-70' : 'md:mb-52']
       )}>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <OpponentRow
+            className={settings.zeroSwap ? chatStyles.rotationRow : undefined}
             registerAvatar={registerAvatar}
             opponents={opponents}
             currentTurn={currentTurn}
@@ -220,6 +229,8 @@ export const GameBoard = ({
         handRef={handRef}
         pendingCards={pendingCards}
         skipId={lastSkip?.id}
+        transfer={transfer}
+        reserveTransferSpace={settings.zeroSwap}
         cards={hand}
         playerNumber={myClientId !== null ? playerNumbers.get(myClientId) : undefined}
         isMyTurn={isMyTurn}
@@ -229,12 +240,13 @@ export const GameBoard = ({
         showScore={scoreLimit !== null && scoreLimit !== undefined}
         onSendMessage={onSendMessage}
       >
-        {feedback.map(event => event.count > 0 && playerNumbers.has(event.recipient) && (
+        {feedback.map((event, index) => event.count > 0 && playerNumbers.has(event.recipient) && (
           <DrawTrail
             key={event.id}
             event={event}
             local={event.recipient === myClientId}
-            reveal={isMyTurn || isFrozen}
+            firstCardId={hand[0]?.id}
+            reveal={isMyTurn || isFrozen || index <= lastPreRotationIndex}
             setPendingCards={setPendingCards}
             deckRef={deckRef}
             handRef={handRef}
@@ -244,6 +256,7 @@ export const GameBoard = ({
       </PlayerHand>
 
       <div role="status" aria-label="Card actions" aria-relevant="additions" className="sr-only">
+        {transfer && <span key={transfer.id}>You passed your hand to {transfer.recipientName}.</span>}
         {feedback.map(event => {
           const name = event.recipient === myClientId ? 'You' : opponents.find(p => p.clientId === event.recipient)?.name;
           const draw = event.count ? ` drew ${event.count} ${event.count === 1 ? 'card' : 'cards'}` : '';

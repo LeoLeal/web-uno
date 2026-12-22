@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameBoard } from '@/components/game/GameBoard';
 import { useDrawFeedback } from '@/hooks/useDrawFeedback';
+import { useSwapReactions } from '@/hooks/useSwapReactions';
+import { DEFAULT_SETTINGS } from '@/lib/game/settings';
 import { Drawer } from '@/components/ui/Drawer';
 import { ChatInput } from '@/components/game/ChatInput';
 import { useState } from 'react';
@@ -33,6 +35,45 @@ describe('game board feedback', () => {
   });
 
   const hidden = () => document.querySelectorAll('.invisible');
+
+  it('shows the newest transfer for two seconds without interrupting the active turn', () => {
+    const onPlayCard = vi.fn();
+    const Board = ({ ids }: { ids: string[] }) => {
+      const transfer = useSwapReactions({
+        roomId: 'room', status: 'PLAYING', synced: true, myClientId: 2, zeroSwap: true, sendMessage: vi.fn(),
+        history: ids.map(id => ({
+          id, kind: 'zero', initiator: 1, transfers: [
+            { giverId: 2, recipientId: 3, recipientName: 'P3' },
+            { giverId: 3, recipientId: 1, recipientName: 'P1' },
+            { giverId: 1, recipientId: 2, recipientName: 'P2' },
+          ],
+        })),
+      });
+      return <GameBoard {...props} settings={{ ...DEFAULT_SETTINGS, zeroSwap: true }} feedback={[]}
+        transfer={transfer} currentTurn={2} onPlayCard={onPlayCard} canPlayCard={() => true} />;
+    };
+    const view = render(<Board ids={[]} />);
+    view.rerender(<Board ids={['a']} />);
+    const label = screen.getByText('🫴➡️P3');
+    expect(label).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Card actions' })).toHaveTextContent('You passed your hand to P3.');
+    expect(screen.getByText('Your Turn!')).toBeVisible();
+    expect(screen.queryByText('SKIPPED')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'red 1 card' }));
+    expect(onPlayCard).toHaveBeenCalledExactlyOnceWith('one');
+    act(() => vi.advanceTimersByTime(1000));
+    view.rerender(<Board ids={['a', 'b']} />);
+    expect(screen.getByText('🫴➡️P3')).not.toBe(label);
+    act(() => vi.advanceTimersByTime(1999));
+    expect(screen.getByText('🫴➡️P3')).toBeVisible();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByText('🫴➡️P3')).toBeNull();
+    expect(screen.getByText('Your Turn!')).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Card actions' })).toBeEmptyDOMElement();
+    view.rerender(<Board ids={['a', 'b', 'c']} />);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it.each([6, 32])('finishes all %i arrivals and releases the hand before expiry', count => {
     const cards = Array.from({ length: count + 1 }, (_, i) => ({ ...hand[0], id: String(i) }));
@@ -197,6 +238,36 @@ describe('game board feedback', () => {
     expect(hidden()).toHaveLength(1);
     expect(hidden()[0].querySelector('img')).toHaveAttribute('alt', 'red 3 card');
     act(() => vi.advanceTimersByTime(60));
+    expect(hidden()).toHaveLength(0);
+  });
+
+  it('shows a rotated hand immediately and reserves only subsequent draws', () => {
+    const settings = { ...DEFAULT_SETTINGS, zeroSwap: true };
+    const view = render(<GameBoard {...props} settings={settings} />);
+    act(() => vi.advanceTimersByTime(700));
+    expect(hidden()).toHaveLength(2);
+
+    const received: Card = { id: 'received', color: 'green', symbol: '2' };
+    const rotated = {
+      ...props, settings, currentTurn: 1, hand: [received],
+      discardPile: [{ id: 'zero', color: 'red', symbol: '0' } satisfies Card],
+    };
+    view.rerender(<GameBoard {...rotated} />);
+    expect(screen.getByRole('button', { name: 'green 2 card' })).not.toHaveClass('invisible');
+    expect(screen.getByText('SKIPPED')).toBeVisible();
+
+    const transfer = { id: 'swap', text: '🫴➡️P3', recipientName: 'P3' };
+    const next = { ...penalty, id: 'next' };
+    const drawn: Card[] = [
+      { id: 'four', color: 'blue', symbol: '4' },
+      { id: 'five', color: 'blue', symbol: '5' },
+    ];
+    view.rerender(<GameBoard {...rotated} transfer={transfer} feedback={[penalty, next]}
+      hand={[received, ...drawn]} />);
+    expect(hidden()).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(360));
+    expect(hidden()).toHaveLength(2);
+    act(() => vi.advanceTimersByTime(700));
     expect(hidden()).toHaveLength(0);
   });
 

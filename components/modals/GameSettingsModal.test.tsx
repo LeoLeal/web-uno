@@ -158,24 +158,27 @@ describe('GameSettingsModal', () => {
   });
 
   describe('save', () => {
-    it('saves Seven Swap independently and explains the same rule on the board', () => {
+    it.each([
+      ['Seven Swap', 'sevenSwap', /must swap your remaining hand/],
+      ['Zero Swap', 'zeroSwap', /passes their remaining hand to the next player in the direction of play/],
+    ] as const)('saves %s independently and explains the same rule on the board', (label, key, description) => {
       const view = render(<GameSettingsModal {...defaultProps} />);
-      const toggle = screen.getByRole('switch', { name: /seven swap/i });
+      const toggle = screen.getByRole('switch', { name: new RegExp(label) });
       expect(toggle).toBeEnabled();
       expect(toggle).not.toBeChecked();
-      expect(screen.getByText('Seven Swap').closest('label')).not.toHaveTextContent('Coming soon');
-      const help = screen.getByText(/must swap your remaining hand/).textContent!;
+      expect(screen.getByText(label).closest('label')).not.toHaveTextContent('Coming soon');
+      const help = screen.getByText(description).textContent!;
       expect(help).toContain('last card, you win the round immediately');
       fireEvent.click(toggle);
       fireEvent.click(screen.getByText('Save Settings'));
-      const saved = { ...DEFAULT_SETTINGS, sevenSwap: true };
+      const saved = { ...DEFAULT_SETTINGS, [key]: true };
       expect(defaultProps.onSave).toHaveBeenCalledExactlyOnceWith(saved);
       view.unmount();
       const board = render(<BoardSettings settings={saved} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Seven Swap' }));
+      fireEvent.click(screen.getByRole('button', { name: label }));
       expect(screen.getByRole('tooltip')).toHaveTextContent(help);
       board.rerender(<BoardSettings settings={DEFAULT_SETTINGS} />);
-      expect(screen.queryByRole('button', { name: 'Seven Swap' })).toBeNull();
+      expect(screen.queryByRole('button', { name: label })).toBeNull();
     });
 
     it('should call onSave with current draft when clicking Save', () => {
@@ -293,7 +296,6 @@ describe('GameSettingsModal', () => {
       // Unimplemented rules should be disabled (query by element ID)
       const unimplementedIds = [
         'setting-jumpIn',
-        'setting-zeroSwap',
         'setting-multipleCardPlay',
       ];
       for (const id of unimplementedIds) {
@@ -312,7 +314,7 @@ describe('GameSettingsModal', () => {
       render(<GameSettingsModal {...defaultProps} />);
 
       const comingSoonLabels = screen.getAllByText('Coming soon');
-      expect(comingSoonLabels).toHaveLength(3);
+      expect(comingSoonLabels).toHaveLength(2);
     });
 
     it('should NOT show "Coming soon" for Force Play', () => {

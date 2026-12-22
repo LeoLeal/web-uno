@@ -10,11 +10,12 @@
 import { useCallback, useRef, useEffect } from 'react';
 import { useGame } from '@/components/providers/GameProvider';
 import { CARD_COLORS, Card, isWildDrawFour, PlayerAction, isWildCard, isCardPlayable, hasPlayableCard, requiresSwapTarget } from '@/lib/game/cards';
-import type { OrphanHand } from '@/hooks/useGameState';
+import type { LockedPlayer, OrphanHand } from '@/hooks/useGameState';
 import { dealCards, nextSeat, passPenalty, settlePenalty } from '@/lib/game/penalties';
 import { createDeck, shuffle } from '@/lib/game/deck';
 import { recordOutcome } from '@/lib/game/drawOutcomes';
 import { recordSwapOutcome } from '@/lib/game/swapOutcomes';
+import { prepareRotation } from '@/lib/game/zeroSwap';
 import { Player } from '@/hooks/useRoom';
 import { calculateHandPoints } from '@/lib/game/scoring';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@/lib/game/constants';
@@ -36,6 +37,7 @@ interface UseGameEngineOptions {
   /** Whether Force Play house rule is enabled */
   forcePlay?: boolean;
   drawStacking?: boolean;
+  zeroSwap?: boolean;
   sevenSwap?: boolean;
 }
 
@@ -57,6 +59,7 @@ export const useGameEngine = ({
   scoreLimit,
   forcePlay = false,
   drawStacking = false,
+  zeroSwap = false,
   sevenSwap = false,
 }: UseGameEngineOptions): UseGameEngineReturn => {
   const { doc } = useGame();
@@ -277,11 +280,24 @@ export const useGameEngine = ({
             swap = { target, hand };
           }
 
+          const newHand = playerHand.filter(c => c.id !== card.id);
+          let rotation: ReturnType<typeof prepareRotation>;
+          if (zeroSwap === true && card.symbol === '0' && newHand.length > 0) {
+            const orphans = (gameStateMap.get('orphanHands') as OrphanHand[] | undefined) ?? [];
+            rotation = prepareRotation({
+              turnOrder, direction, actor: clientId, remaining: newHand,
+              players: (gameStateMap.get('lockedPlayers') as LockedPlayer[] | undefined) ?? [],
+              getHand: id => dealtHandsMap.get(String(id)),
+              isConnected: id => !!isPlayerConnected?.(id) && !orphans.some(o => o.originalClientId === id),
+            });
+            if (!rotation) {
+              actionsMap.set(clientIdStr, null);
+              return;
+            }
+          }
+
           // Execute PLAY_CARD
           doc.transact(() => {
-            // Remove card from hand
-            const newHand = playerHand.filter((c) => c.id !== card.id);
-
             // Track who played the card
             gameStateMap.set('lastPlayedBy', clientId);
 
@@ -295,7 +311,15 @@ export const useGameEngine = ({
             const newDiscardPile = [...discardPile, playedCard];
             gameStateMap.set('discardPile', newDiscardPile);
 
-            if (!swap) {
+            if (rotation) {
+              const counts = { ...playerCardCounts };
+              rotation.hands.forEach((hand, id) => {
+                dealtHandsMap.set(String(id), hand);
+                counts[id] = hand.length;
+              });
+              gameStateMap.set('playerCardCounts', counts);
+              recordSwapOutcome(gameStateMap, clientId, rotation.transfers);
+            } else if (!swap) {
               dealtHandsMap.set(clientIdStr, newHand);
               gameStateMap.set('playerCardCounts', { ...playerCardCounts, [clientId]: newHand.length });
             }
@@ -421,7 +445,7 @@ export const useGameEngine = ({
 
     actionsMap.observe(observer);
     return () => actionsMap.unobserve(observer);
-  }, [doc, myClientId, isHost, scoreLimit, forcePlay, drawStacking, sevenSwap, isPlayerConnected]);
+  }, [doc, myClientId, isHost, scoreLimit, forcePlay, drawStacking, zeroSwap, sevenSwap, isPlayerConnected]);
 
   return { initializeGame, initializeRound, deckRef };
 };

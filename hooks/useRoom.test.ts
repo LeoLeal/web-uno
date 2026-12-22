@@ -162,7 +162,7 @@ describe('live feedback during WebRTC reconnection', () => {
       });
       useSwapReactions({
         roomId: 'test-room', status, history: swapOutcomes, restoredSwaps, synced: isSynced,
-        myClientId, sendMessage, sevenSwap: true,
+        myClientId, sendMessage, sevenSwap: true, zeroSwap: true,
       });
       return { isSynced, feedback, restoredSwaps, swapOutcomes };
     });
@@ -409,6 +409,27 @@ describe('live feedback during WebRTC reconnection', () => {
     expect(result.current.swapOutcomes).toEqual(readSwapOutcomes(state));
     act(sync);
     expect(chat.sendMessage.mock.calls).toEqual([['😭'], ['🔄']]);
+  });
+
+  it('separates missed rotations from a live rotation batched with confirmation', () => {
+    const { result } = mount();
+    const transfers = [
+      { giverId: 42, recipientId: 100, recipientName: 'Guest' },
+      { giverId: 100, recipientId: 42, recipientName: 'Host' },
+    ];
+    act(() => lastProvider!.emit('peers', { added: [], removed: ['host'], webrtcPeers: [], bcPeers: [] }));
+    recordSwapOutcome(state, 42, transfers);
+    recordSwapOutcome(state, 100, 42);
+    const missed = readSwapOutcomes(state);
+    send(mockDoc, host);
+    recordSwapOutcome(state, 100, transfers);
+    act(() => send(host, mockDoc));
+    expect(result.current.restoredSwaps).toEqual(missed);
+    expect(result.current.swapOutcomes).toEqual([...missed, {
+      id: expect.any(String), kind: 'zero', initiator: 100, transfers,
+    }]);
+    act(sync);
+    expect(chat.sendMessage).toHaveBeenCalledExactlyOnceWith('🫴➡️Host');
   });
 
   it('reacts only to the live swap when resume and recovery arrive together', () => {

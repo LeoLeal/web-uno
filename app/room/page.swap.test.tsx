@@ -49,6 +49,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   listeners.clear();
@@ -72,24 +73,32 @@ const sync = (from: Y.Doc, to: Y.Doc) => {
   act(() => { Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to))); });
 };
 
-const setup = (sevenSwap: boolean | undefined) => {
+const zero: Card = { id: 'zero', symbol: '0', color: 'red' };
+
+const setup = (sevenSwap: boolean | undefined, zeroSwap?: boolean, zeroPlayer?: number, direction = 1) => {
   const host = new Y.Doc();
   const guest = new Y.Doc();
   const state = host.getMap('gameState');
   const hands = host.getMap<Card[]>('dealtHands');
   if (sevenSwap !== undefined) host.getMap('gameSettings').set('sevenSwap', sevenSwap);
+  if (zeroSwap !== undefined) host.getMap('gameSettings').set('zeroSwap', zeroSwap);
   state.set('status', 'PLAYING');
   state.set('turnOrder', [1, 2, 3]);
   state.set('lockedPlayers', players);
-  state.set('currentTurn', 2);
+  state.set('currentTurn', zeroPlayer ?? 2);
+  state.set('direction', direction);
   state.set('discardPile', [{ id: 'top', symbol: '5', color: 'red' }]);
-  state.set('playerCardCounts', { 1: 1, 2: 3, 3: 2 });
   hands.set('1', [{ id: 'two', symbol: '2', color: 'green' }]);
   hands.set('2', [
     { id: 'seven', symbol: '7', color: 'red' }, { id: 'blue', symbol: '3', color: 'blue' },
     { id: 'yellow', symbol: '4', color: 'yellow' },
   ]);
   hands.set('3', [{ id: '8', symbol: '8', color: 'green' }, { id: '9', symbol: '9', color: 'green' }]);
+  if (zeroPlayer) {
+    const key = String(zeroPlayer);
+    hands.set(key, [zero, ...hands.get(key)!]);
+  }
+  state.set('playerCardCounts', Object.fromEntries(players.map(({ clientId }) => [clientId, hands.get(String(clientId))!.length])));
   sync(host, guest);
   const target = mount(host, 1);
   const actor = mount(guest, 2);
@@ -101,6 +110,139 @@ const setup = (sevenSwap: boolean | undefined) => {
   };
   return { host, guest, target, actor, playSeven, confirm };
 };
+
+const setupZero = (enabled: boolean | undefined, currentTurn = 2, direction = 1) => {
+  const { host, guest, target, actor } = setup(true, enabled, currentTurn, direction);
+  const state = host.getMap('gameState');
+  const hands = host.getMap<Card[]>('dealtHands');
+  const peer = new Y.Doc();
+  sync(host, peer);
+  const views = [target, actor, mount(peer, 3)];
+  const docs = [host, guest, peer];
+  const play = () => {
+    fireEvent.click(views[currentTurn - 1].getByRole('button', { name: 'red 0 card' }));
+    if (currentTurn !== 1) sync(docs[currentTurn - 1], host);
+    sync(host, guest);
+    sync(host, peer);
+  };
+  return { views, docs, state, hands, play };
+};
+
+it.each([[1, 1], [2, -1]])('synchronizes a zero from player %i in direction %i', (actor, direction) => {
+  vi.useFakeTimers();
+  const { docs, views, play } = setupZero(true, actor, direction);
+  const submitted = vi.fn();
+  const actions = docs[actor - 1].getMap('actions');
+  const set = actions.set.bind(actions);
+  vi.spyOn(actions, 'set').mockImplementation((key, value) => {
+    if (value) submitted(value);
+    return set(key, value);
+  });
+  expect(sendMessage).not.toHaveBeenCalled();
+  play();
+  expect(submitted).toHaveBeenCalledExactlyOnceWith({ type: 'PLAY_CARD', cardId: 'zero' });
+  const recipients = direction === 1 ? [2, 3, 1] : [3, 1, 2];
+  const counts = direction === 1 ? [2, 1, 3] : [3, 2, 1];
+  const cards = ['green 2 card', 'red 7 card', 'green 8 card'];
+  const messages = recipients.map(id => `🫴➡️Player ${id}`);
+  expect(sendMessage.mock.calls).toEqual(messages.map((text, i) => [i + 1, text]));
+  views.forEach((ui, i) => {
+    const opponents = within(ui.getByRole('region', { name: 'Opponents' }));
+    expect(ui.getByRole('button', { name: cards[recipients.indexOf(i + 1)] })).toBeVisible();
+    expect(opponents.getAllByAltText('Card back')).toHaveLength(6 - counts[i]);
+    expect(opponents.queryAllByText('UNO!')).toHaveLength(counts[i] === 1 ? 0 : 1);
+    expect(ui.getByText(messages[i])).toBeVisible();
+    expect(ui.getByRole('status', { name: 'Card actions' })).toHaveTextContent(`You passed your hand to Player ${recipients[i]}.`);
+    messages.forEach((text, j) => expect(opponents.queryAllByText(text)).toHaveLength(i === j ? 0 : 1));
+    expect(ui.queryByText('SKIPPED')).toBeNull();
+    expect(docs[i].getMap('dealtHands').toJSON()).toEqual(docs[0].getMap('dealtHands').toJSON());
+    expect(docs[i].getMap('gameState').toJSON()).toMatchObject({
+      currentTurn: recipients[actor - 1], lastPlayedBy: actor,
+      playerCardCounts: { 1: counts[0], 2: counts[1], 3: counts[2] },
+    });
+  });
+  expect(views[recipients[actor - 1] - 1].getByText('Your Turn!')).toBeVisible();
+  expect(document.getElementsByClassName(trail.flight)).toHaveLength(0);
+  expect(playSound).not.toHaveBeenCalledWith('/sounds/draw-card.mp3');
+  act(() => vi.advanceTimersByTime(2000));
+  views.forEach((ui, i) => {
+    expect(ui.queryByText(messages[i])).toBeNull();
+    expect(ui.getAllByText(/^🫴➡️/)).toHaveLength(2);
+  });
+  act(() => vi.advanceTimersByTime(CHAT_MESSAGE_DURATION_MS - 2000 + 100));
+  views.forEach(ui => expect(ui.queryByText(/^🫴➡️/)).toBeNull());
+});
+
+it.each([false, true])('reveals the rotated hand in a batch with an earlier penalty (later penalty: %s)', laterPenalty => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 80, 120));
+  const { views, docs, state, hands } = setupZero(true, 3);
+  const [host, guest] = docs;
+  const red = (id: string, symbol: Card['symbol']): Card => ({ id, color: 'red', symbol });
+  act(() => {
+    hands.set('1', [red('first', 'draw2'), ...hands.get('1')!]);
+    hands.set('3', [zero, red('second', 'draw2'), red('keep', '6')]);
+    state.set('playerCardCounts', { 1: 2, 2: 3, 3: 3 });
+    // Recycle four discards so both penalties can be dealt from the host's empty deck.
+    state.set('discardPile', [red('a', '1'), red('b', '2'), red('c', '3'), red('d', '4')]);
+    state.set('currentTurn', 1);
+  });
+  sync(host, guest);
+  const play = (id: number, cardId: string) => act(() => {
+    host.getMap('actions').set(String(id), { type: 'PLAY_CARD', cardId });
+  });
+  play(1, 'first');
+  play(3, 'zero');
+  if (laterPenalty) play(1, 'second');
+  sync(host, guest);
+
+  const ui = views[1];
+  expect(ui.getByText('🫴➡️Player 3')).toBeVisible();
+  expect(ui.getByText('SKIPPED')).toBeVisible();
+  expect(ui.getByRole('button', { name: 'green 2 card' })).not.toHaveClass('invisible');
+  const reserved = () => ui.getAllByRole('button', { name: / card$/ }).filter(button => button.classList.contains('invisible'));
+  expect(reserved()).toHaveLength(laterPenalty ? 2 : 0);
+  act(() => vi.advanceTimersByTime(1000));
+  expect(reserved()).toHaveLength(laterPenalty ? 1 : 0);
+  act(() => vi.advanceTimersByTime(60));
+  expect(reserved()).toHaveLength(0);
+});
+
+it.each([false, undefined])('keeps ordinary zero play across three peers with zeroSwap %s', enabled => {
+  const { views, docs, play } = setupZero(enabled);
+  play();
+  docs.forEach((doc, i) => {
+    expect(doc.getMap('gameState').toJSON()).toMatchObject({
+      currentTurn: 3, lastPlayedBy: 2, playerCardCounts: { 1: 1, 2: 3, 3: 2 },
+    });
+    expect(views[i].getByRole('button', { name: ['green 2 card', 'red 7 card', 'green 8 card'][i] })).toBeVisible();
+    expect(views[i].queryByText(/^🫴➡️/)).toBeNull();
+    expect(views[i].queryByRole('button', { name: 'Zero Swap' })).toBeNull();
+  });
+  expect(sendMessage).not.toHaveBeenCalled();
+});
+
+it.each(['rejected', 'opening', 'winning'])('keeps an %s zero silent', scenario => {
+  const { views, docs, hands, state, play } = setupZero(true);
+  act(() => {
+    if (scenario === 'opening') state.set('discardPile', [{ ...zero, id: 'opening' }]);
+    if (scenario === 'rejected') state.set('currentTurn', 3);
+    if (scenario === 'winning') {
+      hands.set('2', [zero]);
+      state.set('playerCardCounts', { 1: 1, 2: 1, 3: 2 });
+    }
+  });
+  if (scenario === 'winning') sync(docs[0], docs[1]);
+  if (scenario === 'opening') {
+    sync(docs[0], docs[1]);
+    sync(docs[0], docs[2]);
+  } else {
+    play();
+    expect(state.get('status')).toBe(scenario === 'winning' ? 'ENDED' : 'PLAYING');
+  }
+  expect(sendMessage).not.toHaveBeenCalled();
+  views.forEach(ui => expect(ui.queryByText(/^🫴➡️/)).toBeNull());
+});
 
 it.each([true, false, undefined])('synchronizes a guest seven across three clients with sevenSwap %s', enabled => {
   const { host, guest, target, actor, playSeven } = setup(enabled);
@@ -206,9 +348,11 @@ it.each(['opening', 'winning', 'disabled'])('sends no reaction for an %s seven',
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
-it('preserves chat drafts, focus, drawer and mute; reactions append and expire normally', () => {
+it.each(['seven', 'zero'])('preserves drafts, focus, drawer, mute and expiry for a %s', symbol => {
   vi.useFakeTimers();
-  const { target, actor, playSeven, confirm } = setup(true);
+  const game = symbol === 'zero' ? setupZero(true) : setup(true);
+  const [target, actor] = 'views' in game ? game.views : [game.target, game.actor];
+  const reaction = symbol === 'zero' ? '🫴➡️Player 3' : '🔄';
   fireEvent.click(target.getByRole('button', { name: 'Mute game sounds' }));
   const handle = target.getByLabelText('Open drawer');
   handle.setPointerCapture = vi.fn();
@@ -221,24 +365,27 @@ it('preserves chat drafts, focus, drawer and mute; reactions append and expire n
   const input = actor.getByPlaceholderText('Type a chat message...');
   fireEvent.change(input, { target: { value: 'hello' } });
   fireEvent.keyDown(input, { key: 'Enter' });
-  playSeven();
   mobile.focus();
-  confirm();
-  expect(target.getByText('hello')).toAppearBefore(target.getByText('🔄'));
-  expect(actor.getByText('🔄')).toBeVisible();
-  expect(playSound.mock.calls.filter(([path]) => path === '/sounds/chat-pop.mp3')).toHaveLength(1);
+  if ('play' in game) game.play();
+  else {
+    game.playSeven();
+    game.confirm();
+  }
+  expect(target.getByText('hello')).toAppearBefore(target.getByText(reaction));
+  expect(actor.getByText(symbol === 'zero' ? '🫴➡️Player 2' : '🔄')).toBeVisible();
+  expect(playSound.mock.calls.filter(([path]) => path === '/sounds/chat-pop.mp3')).toHaveLength(symbol === 'zero' ? 5 : 1);
   expect(target.getByLabelText('Close drawer')).toBeVisible();
   expect(mobile).toHaveValue('mobile draft');
   expect(mobile).toHaveFocus();
   expect(desktop).toHaveValue('desktop draft');
   act(() => vi.advanceTimersByTime(CHAT_MESSAGE_DURATION_MS + 100));
-  expect(target.queryByText('🔄')).toBeNull();
+  expect(target.queryByText(reaction)).toBeNull();
   expect(target.queryByText('hello')).toBeNull();
-  expect(actor.queryByText('🔄')).toBeNull();
+  expect(actor.queryByText(reaction)).toBeNull();
 });
 
-it('preserves penalty reactions with Seven Swap enabled', () => {
-  const { host, guest } = setup(true);
+it.each([true, false, undefined])('preserves penalty reactions with Seven Swap enabled and zeroSwap %s', enabled => {
+  const { host, guest } = setup(true, enabled);
   act(() => recordOutcome(host.getMap('gameState'), { cause: 'draw2', count: 2, initiator: 1, recipient: 2 }));
   sync(host, guest);
   expect(sendMessage.mock.calls).toEqual([[1, '😈'], [2, '😭']]);

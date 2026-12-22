@@ -12,6 +12,7 @@ const DISCARD_MS = 600;
 interface DrawTrailProps {
   event: DrawOutcome;
   local: boolean;
+  firstCardId?: string;
   reveal?: boolean;
   setPendingCards?: Dispatch<SetStateAction<number>>;
   deckRef: RefObject<HTMLDivElement | null>;
@@ -20,13 +21,15 @@ interface DrawTrailProps {
 }
 
 export const DrawTrail = ({
-  event, local, deckRef, handRef, avatars, reveal, setPendingCards,
+  event, local, firstCardId, deckRef, handRef, avatars, reveal, setPendingCards,
 }: DrawTrailProps): ReactPortal | null => {
   const [path, setPath] = useState<CSSProperties>();
   const [badge, setBadge] = useState<CSSProperties>();
   const [arrived, setArrived] = useState(0);
   const [released, setReleased] = useState(false);
-  if (reveal && !released) setReleased(true);
+  // Draws append, so the first card stays put until the hand is played or swapped.
+  const [initialFirstCardId] = useState(firstCardId);
+  if (!released && (reveal || firstCardId !== initialFirstCardId)) setReleased(true);
   const delay = event.initiator !== null && event.cause !== 'draw' ? DISCARD_MS : 0;
   // Reserve one interval before cleanup so the last card can finish its flight.
   const stagger = Math.min(STAGGER_MS, Math.floor((FEEDBACK_MS - delay - FLIGHT_MS) / Math.max(1, event.count)));
